@@ -4,7 +4,6 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshSurfaceSampler } from 'three/examples/jsm/math/MeshSurfaceSampler.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { PALETTE } from './shapes.js';
 
@@ -22,114 +21,39 @@ const mix = (c, b = 1, j = 0.05) => [
   Math.min(1, c[2] * b + rand(-j, j)),
 ];
 
-// ---------- 雪橇和圣诞老人（雪橇局部坐标，单位与场景相同）----------
-function sleighMeshes() {
-  const parts = [];
-  const add = (geo, color, weight = 1, mat) => {
-    const m = new THREE.Mesh(geo);
-    if (mat) m.applyMatrix4(mat);
-    m.updateMatrixWorld(true);
-    m.geometry.applyMatrix4(m.matrixWorld);
-    parts.push({ geo: m.geometry, color, weight });
-  };
-  const P = (x, y) => new THREE.Vector2((x - 330) / 100, -(y - 330) / 100);
-
-  // 车身侧面轮廓（后背高高卷起，前端带涡卷），挤出成有厚度的车身
-  const sh = new THREE.Shape();
-  const m = (x, y) => { const p = P(x, y); sh.moveTo(p.x, p.y); };
-  const b = (x1, y1, x2, y2, x, y) => { const a = P(x1, y1), c = P(x2, y2), d = P(x, y); sh.bezierCurveTo(a.x, a.y, c.x, c.y, d.x, d.y); };
-  const l = (x, y) => { const p = P(x, y); sh.lineTo(p.x, p.y); };
-  m(152, 250);
-  b(122, 232, 100, 252, 112, 276);
-  b(120, 292, 138, 290, 140, 276);
-  b(140, 300, 136, 340, 156, 370);
-  b(176, 398, 214, 404, 252, 404);
-  l(470, 404);
-  b(520, 404, 556, 380, 566, 340);
-  b(574, 306, 556, 280, 532, 284);
-  b(512, 288, 512, 314, 530, 316);
-  b(526, 334, 500, 344, 470, 342);
-  l(300, 342);
-  b(250, 342, 214, 318, 196, 286);
-  b(186, 266, 172, 254, 152, 250);
-  const body = new THREE.ExtrudeGeometry(sh, { depth: 1.8, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.05, bevelSegments: 2, curveSegments: 28 });
-  body.translate(0, 0, -0.9);
-  add(body, PALETTE.softPink, 1.0);
-
-  // 两条滑板（前端卷起）和支架
-  for (const z of [-0.78, 0.78]) {
-    const runner = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-2.3, -1.06, z), new THREE.Vector3(-2.2, -1.22, z), new THREE.Vector3(-1.5, -1.24, z),
-      new THREE.Vector3(1.8, -1.24, z), new THREE.Vector3(2.6, -1.1, z), new THREE.Vector3(2.88, -0.68, z),
-      new THREE.Vector3(2.7, -0.4, z), new THREE.Vector3(2.5, -0.55, z), new THREE.Vector3(2.62, -0.7, z),
-    ]);
-    add(new THREE.TubeGeometry(runner, 120, 0.055, 8), PALETTE.gold, 1.4);
-    for (const x of [-1.3, 0.0, 1.3]) {
-      const strut = new THREE.CatmullRomCurve3([new THREE.Vector3(x, -0.72, z * 0.95), new THREE.Vector3(x - 0.06, -0.98, z), new THREE.Vector3(x - 0.12, -1.22, z)]);
-      add(new THREE.TubeGeometry(strut, 12, 0.045, 6), PALETTE.gold, 1.4);
-    }
-  }
-
-  // 圣诞老人
-  const T = (x, y, z, sx = 1, sy = 1, sz = 1, rz = 0) =>
-    new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, rz)), new THREE.Vector3(sx, sy, sz));
-  add(new THREE.SphereGeometry(1, 32, 24), PALETTE.rose, 1.0, T(0.15, 0.55, 0, 0.62, 0.78, 0.62, -0.12)); // 身体
-  add(new THREE.SphereGeometry(1, 24, 16), PALETTE.white, 1.3, T(0.36, 0.3, 0, 0.5, 0.12, 0.6)); // 腰带下的毛边
-  add(new THREE.SphereGeometry(0.3, 24, 18), PALETTE.softPink, 1.0, T(0.42, 1.48, 0)); // 头
-  add(new THREE.SphereGeometry(1, 24, 18), PALETTE.white, 1.4, T(0.6, 1.25, 0, 0.26, 0.38, 0.27, 0.25)); // 胡子
-  add(new THREE.TorusGeometry(0.3, 0.075, 10, 32), PALETTE.white, 1.5, T(0.38, 1.7, 0, 1, 1, 1, 0).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)).premultiply(new THREE.Matrix4().makeRotationZ(0.25).setPosition(0, 0, 0))); // 帽檐
-  {
-    // 帽子：弯向后方的锥形
-    const hat = new THREE.CatmullRomCurve3([new THREE.Vector3(0.36, 1.72, 0), new THREE.Vector3(0.22, 2.05, 0), new THREE.Vector3(-0.08, 2.2, 0), new THREE.Vector3(-0.3, 2.08, 0)]);
-    const g = new THREE.TubeGeometry(hat, 40, 1, 14);
-    const pos = g.attributes.position;
-    const v = new THREE.Vector3(), c = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i++) {
-      const seg = Math.floor(i / 15) / 40;
-      hat.getPointAt(Math.min(1, seg), c);
-      v.fromBufferAttribute(pos, i).sub(c).normalize().multiplyScalar(0.28 * (1 - seg) + 0.02);
-      pos.setXYZ(i, c.x + v.x, c.y + v.y, c.z + v.z);
-    }
-    add(g, PALETTE.rose, 1.2);
-    add(new THREE.SphereGeometry(0.1, 16, 12), PALETTE.white, 1.6, T(-0.32, 2.04, 0));
-  }
-  for (const z of [-0.36, 0.36]) {
-    const arm = new THREE.CatmullRomCurve3([new THREE.Vector3(0.35, 1.0, z), new THREE.Vector3(0.75, 0.82, z * 0.9), new THREE.Vector3(1.2, 0.9, z * 0.6)]);
-    add(new THREE.TubeGeometry(arm, 20, 0.13, 10), PALETTE.rose, 1.0);
-    add(new THREE.SphereGeometry(0.13, 14, 10), PALETTE.white, 1.4, T(1.25, 0.9, z * 0.6));
-  }
-
-  // 礼物袋和露出来的礼物
-  add(new THREE.SphereGeometry(1, 28, 20), PALETTE.lilac, 0.9, T(-1.35, 0.75, 0, 0.7, 0.85, 0.7, 0.15));
-  add(new THREE.BoxGeometry(0.5, 0.5, 0.5), PALETTE.gold, 1.2, T(-1.25, 1.72, 0.15, 1, 1, 1, -0.3));
-  add(new THREE.BoxGeometry(0.38, 0.38, 0.38), PALETTE.softPink, 1.2, T(-1.62, 1.6, -0.2, 1, 1, 1, 0.35));
-  return parts;
-}
-
-function sampleStatic(parts, count) {
-  const areas = parts.map((p) => {
-    const g = p.geo.index ? p.geo.toNonIndexed() : p.geo;
-    const pos = g.attributes.position;
-    let a = 0;
-    const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i += 3) {
-      A.fromBufferAttribute(pos, i); B.fromBufferAttribute(pos, i + 1); C.fromBufferAttribute(pos, i + 2);
-      a += B.sub(A).cross(C.sub(A)).length() / 2;
-    }
-    return a * p.weight;
-  });
-  const total = areas.reduce((s, a) => s + a, 0);
+// ---------- 雪橇和圣诞老人：离线雕刻好的点云（tools/gen-sleigh.mjs 生成 public/models/sleigh.bin）----------
+// 部件编号 → [颜色, 亮度, 配额]。车身大面积只取少量粒子，金色饰边、胡子、毛边这些细节多取，轮廓才清楚
+const SLEIGH_PARTS = {
+  0: [PALETTE.softPink, 0.52, 0.17], // 车身
+  1: [PALETTE.gold, 0.8, 0.3], // 金色饰边、涡卷、滑板
+  2: [PALETTE.rose, 0.9, 0.15], // 红外套、帽子
+  3: [PALETTE.white, 0.8, 0.11], // 毛边、胡子、绒球
+  4: [PALETTE.softPink, 0.85, 0.04], // 脸
+  5: [PALETTE.lilac, 0.75, 0.03], // 腰带、手套
+  6: [PALETTE.lilac, 0.6, 0.08], // 礼物袋
+  7: [PALETTE.gold, 0.85, 0.025], // 礼物 A
+  8: [PALETTE.pink, 0.85, 0.02], // 礼物 B
+  9: [PALETTE.white, 0.95, 0.025], // 丝带
+  10: [PALETTE.pink, 0.3, 0.01], // 坐垫
+};
+function sampleSleighCloud(buf, count) {
+  const dv = new DataView(buf);
+  const n = dv.getUint32(0, true);
+  const P = new Float32Array(buf, 4, n * 3);
+  const ids = new Uint8Array(buf, 4 + n * 12, n);
+  const byPart = {};
+  for (let i = 0; i < n; i++) (byPart[ids[i]] ||= []).push(i);
+  const total = Object.values(SLEIGH_PARTS).reduce((t, p) => t + p[2], 0);
   const pos = [], col = [];
-  const v = new THREE.Vector3();
-  parts.forEach((p, k) => {
-    const n = Math.round((count * areas[k]) / total);
-    const sampler = new MeshSurfaceSampler(new THREE.Mesh(p.geo)).build();
-    for (let i = 0; i < n; i++) {
-      sampler.sample(v);
-      pos.push(v.x, v.y, v.z);
-      col.push(...mix(p.color, rand(0.55, 1)));
+  for (const [id, [c, b, q]] of Object.entries(SLEIGH_PARTS)) {
+    const list = byPart[id] || [];
+    const m = Math.min(list.length, Math.round((count * q) / total));
+    for (let k = 0; k < m; k++) {
+      const i = list[k];
+      pos.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+      col.push(...mix(c, b * rand(0.7, 1)));
     }
-  });
+  }
   return { pos, col };
 }
 
@@ -167,11 +91,15 @@ function deerPattern(meshes, count) {
   return out;
 }
 
-export async function buildTeam(count, modelUrl) {
-  return buildTeamFrom(await new GLTFLoader().loadAsync(modelUrl), count);
+export async function buildTeam(count, modelUrl, sleighUrl) {
+  const [gltf, sleighBuf] = await Promise.all([
+    new GLTFLoader().loadAsync(modelUrl),
+    fetch(sleighUrl).then((r) => r.arrayBuffer()),
+  ]);
+  return buildTeamFrom(gltf, count, sleighBuf);
 }
 
-export function buildTeamFrom(gltf, count) {
+export function buildTeamFrom(gltf, count, sleighBuf) {
   const clip = gltf.animations.find((a) => a.name === 'Gallop') || gltf.animations[0];
 
   const DEER_N = Math.floor(count * 0.17);
@@ -239,7 +167,7 @@ export function buildTeamFrom(gltf, count) {
 
   // 雪橇：放在驯鹿后面
   const SLEIGH_X = -5.6, SLEIGH_Y = -0.3;
-  const st = sampleStatic(sleighMeshes(), STATIC_N);
+  const st = sampleSleighCloud(sleighBuf, STATIC_N);
 
   const total = DEER_N * 3 + REIN_N + st.pos.length / 3;
   const pos = new Float32Array(total * 3);
@@ -255,7 +183,7 @@ export function buildTeamFrom(gltf, count) {
   const reinSeeds = Array.from({ length: REIN_N }, () => [Math.random(), (Math.random() * 3) | 0, rand(-0.03, 0.03), rand(-0.03, 0.03)]);
   const v = new THREE.Vector3();
   const neckPos = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  const hands = [new THREE.Vector3(SLEIGH_X + 1.25, SLEIGH_Y + 0.9, -0.22), new THREE.Vector3(SLEIGH_X + 1.25, SLEIGH_Y + 0.9, 0.22)];
+  const hands = [new THREE.Vector3(SLEIGH_X + 0.56, SLEIGH_Y + 0.8, -0.33), new THREE.Vector3(SLEIGH_X + 0.56, SLEIGH_Y + 0.8, 0.33)];
 
   function update(t) {
     // 1) 驯鹿动画 → 蒙皮后的顶点位置

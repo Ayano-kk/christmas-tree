@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // 照片卡片：拍立得风格，从树上的光点飞出，沿螺旋环绕圣诞树缓缓公转，可放大。
 // 卡片和粒子在同一个场景里，有真实的前后遮挡：转到树后面的照片会被树挡住、变暗变小。
 
-const CARD_W = 1.9, CARD_H = 2.27;
+const CARD_W = 2.1, CARD_H = 2.51;
 
 function loadImage(url) {
   return new Promise((resolve) => {
@@ -50,7 +50,7 @@ function cardTexture(img, index) {
 }
 
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-const TREE_H = 11, TREE_R = 4.1;
+const TREE_SCALE = 1.2, TREE_H = 11 * TREE_SCALE, TREE_R = 4.1 * TREE_SCALE;
 
 export class Photos {
   constructor(scene, urls) {
@@ -88,8 +88,8 @@ export class Photos {
       const u = mesh.userData;
       u.index = i;
       const f = n > 1 ? i / (n - 1) : 0.5;
-      const y = 1.5 + f * 7.6;
-      const treeR = TREE_R * Math.pow(Math.max(0, 1 - (y - 0.35) / TREE_H), 1.12);
+      const y = 1.8 + f * 9.3;
+      const treeR = TREE_R * Math.pow(Math.max(0, 1 - (y - 0.35 * TREE_SCALE) / TREE_H), 1.12);
       u.height = y;
       u.radius = treeR + 2.9;
       u.angle = f * turns * Math.PI * 2;
@@ -111,11 +111,11 @@ export class Photos {
     const f0 = -0.06, f1 = 1.06;
     for (let k = 0; k < M; k++) {
       const f = f0 + (f1 - f0) * (k / (M - 1));
-      const y = 1.5 + f * 7.6;
-      const treeR = TREE_R * Math.pow(Math.max(0, 1 - (y - 0.35) / TREE_H), 1.12);
+      const y = 1.8 + f * 9.3;
+      const treeR = TREE_R * Math.pow(Math.max(0, 1 - (y - 0.35 * TREE_SCALE) / TREE_H), 1.12);
       const r = treeR + 2.9;
       const a = f * turns * Math.PI * 2;
-      pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 1] = y + 1.25; pos[k * 3 + 2] = Math.sin(a) * r;
+      pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 1] = y + CARD_H * 0.55; pos[k * 3 + 2] = Math.sin(a) * r;
       seed[k] = Math.random();
     }
     const g = new THREE.BufferGeometry();

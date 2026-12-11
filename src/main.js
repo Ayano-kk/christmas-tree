@@ -89,9 +89,9 @@ window.addEventListener('resize', () => {
 });
 
 // ---------- 场景元素 ----------
-const N = 90000;
+const N = 140000;
 const ps = new ParticleSystem(N);
-ps.material.uniforms.uSize.value = 4.2;
+ps.material.uniforms.uSize.value = 3.5;
 scene.add(ps.points);
 const stars = backgroundStars();
 scene.add(stars);
@@ -108,6 +108,7 @@ const music = new Music(musicUrl);
 // ---------- 形状（字体加载后再生成文字）----------
 const shapes = {};
 // 每一幕只用一部分粒子组成主体，其余粒子作为周围漂浮的星尘，避免主体过曝
+const TREE_SCALE = 1.2; // 圣诞树整体放大
 const N_TITLE = Math.floor(N * 0.3);
 const N_SLEIGH = Math.floor(N * 0.44);
 const N_TRAIL = Math.floor(N * 0.1);
@@ -126,10 +127,10 @@ async function buildShapes() {
   shapes.dim = starDust(N);
   for (let i = 0; i < shapes.dim.col.length; i++) shapes.dim.col[i] *= 0.45;
   shapes.title = titleText(N_TITLE, TITLE, { center: [0, 6.2, 0], width: 21 });
-  shapes.team = await buildTeam(N_SLEIGH, BASE + 'models/stag.glb');
+  shapes.team = await buildTeam(N_SLEIGH, BASE + 'models/stag.glb', BASE + 'models/sleigh.bin');
   NT = Math.min(shapes.team.count, N_SLEIGH);
   NTT = NT + N_TRAIL;
-  shapes.tree = christmasTree(N_TREE);
+  shapes.tree = christmasTree(N_TREE, { scale: TREE_SCALE });
   shapes.treeLeft = christmasTree(N_TREE6, { offset: [-6.3, 0.2, 0], scale: 0.84 });
   shapes.blessing = blessingText(N_BLESS, NAME, BLESSING, { center: [6.2, 6.6, 0], width: 11.5 });
 }
@@ -677,7 +678,9 @@ function loop() {
     cam.yaw = Math.max(-lim, Math.min(lim, cam.yaw));
     if (!input.dragging && !input.keyYaw) cam.yaw *= Math.pow(0.6, dt);
   }
-  cam.goalDist = S.scene === 6 ? 25.5 : 24;
+  const treeView = S.scene === 4 || S.scene === 5;
+  cam.goalDist = S.scene === 6 ? 25.5 : treeView ? 26.5 : 24;
+  camTarget.y += ((treeView ? 6.9 : 5.2) - camTarget.y) * Math.min(1, dt * 1.2);
   // 照片环绕时镜头略微抬高，螺旋的前后层次更明显
   cam.pitch += ((S.scene === 5 ? 0.2 : 0.1) - cam.pitch) * Math.min(1, dt * 0.8);
   cam.dist += (cam.goalDist - cam.dist) * Math.min(1, dt * 1.5);
