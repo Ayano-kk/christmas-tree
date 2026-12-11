@@ -1,0 +1,53 @@
+# 3D 粒子圣诞树
+
+一段约 90 秒、分 7 幕的 3D 粒子动画网页：星空 → Merry Christmas → 圣诞老人雪橇 → 流星坠落 → 圣诞树生长（树顶粉色爱心）→ 照片回忆 → 名字和祝福。支持摄像头手势、鼠标和键盘控制。
+
+## 修改内容
+
+所有内容都在 `content/` 文件夹里：
+
+| 内容 | 位置 |
+| --- | --- |
+| 标题、名字、祝福语、是否自动播放 | `content/config.json` |
+| 照片（建议 6 到 12 张，按文件名排序） | `content/photos/` |
+| 背景音乐（可选，mp3） | 放进 `content/music/`，并在 `config.json` 的 `music` 里写文件名 |
+
+不放音乐时，网页会实时合成八音盒版的 Jingle Bells 和 We Wish You a Merry Christmas（公有领域曲目）。
+
+也可以在本地预览时点左上角的“编辑内容”按钮，直接上传照片、改文字。这个按钮只在本地出现，线上网站没有。
+
+> 注意：仓库是公开的，放进 `content/photos/` 的照片任何人都能看到。
+
+## 本地预览
+
+需要 Node.js 20 以上。
+
+```bash
+npm install
+npm run dev
+```
+
+打开终端里显示的地址（通常是 http://localhost:5173）。摄像头在 localhost 下可以直接用。
+
+## 部署
+
+推送到 `main` 分支后，GitHub Actions 会自动构建并发布到 GitHub Pages，一两分钟后生效。
+
+## 操作方式
+
+| 动作 | 手势 | 鼠标 | 键盘 |
+| --- | --- | --- | --- |
+| 散开成星尘 | 张开手掌 | 按住左键 | 按住 Shift |
+| 第 1 幕 → 雪橇 | 握拳 | 单击 | 空格 |
+| 第 2 幕 → 流星坠落 | 打响指 | 单击 | 空格 |
+| 第 4 幕 → 照片，第 5 幕 → 祝福 | 捏合（拇指碰食指） | 双击 | 空格 或 P |
+| 旋转视角 | 手往左右移动 | 拖动 | ← → |
+| 放大照片 | 食指指向照片停 1 秒 | 单击照片 | 1–9 |
+| 回到上一幕 | | 右键 | Backspace |
+| 重新开始 | | 结尾按钮 | R |
+
+其他按键：A 切换自动/手动播放，M 静音，C 开关摄像头，F 全屏，H 隐藏界面。
+
+## 技术
+
+Three.js 粒子 + UnrealBloom 辉光，MediaPipe Hand Landmarker 识别手势，Vite 打包。字体 Great Vibes 使用 SIL Open Font License（见 `public/fonts/OFL.txt`）。

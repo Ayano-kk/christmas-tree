@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Merry Christmas</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <div id="flash"></div>
+
+    <div id="intro" class="overlay">
+      <div class="intro-title">Merry Christmas</div>
+      <div class="intro-hint">点击开始</div>
+      <div class="intro-sub">建议打开声音，并允许使用摄像头来体验手势控制</div>
+    </div>
+
+    <div id="hud">
+      <div id="hint"></div>
+      <div id="toolbar">
+        <button id="btn-camera" title="摄像头手势 (C)">手势</button>
+        <button id="btn-auto" title="自动播放 (A)">手动</button>
+        <button id="btn-mute" title="静音 (M)">音乐</button>
+        <button id="btn-full" title="全屏 (F)">全屏</button>
+      </div>
+      <div id="cam-box">
+        <video id="cam" playsinline muted></video>
+        <canvas id="cam-overlay"></canvas>
+        <div id="cam-status"></div>
+      </div>
+    </div>
+
+    <div id="hand-cursor"></div>
+
+    <div id="end-menu" class="overlay hidden">
+      <button id="btn-replay">再看一遍</button>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
