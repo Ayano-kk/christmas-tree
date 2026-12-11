@@ -68,6 +68,8 @@ html, body {
   position: absolute; inset: -8px; border-radius: 50%; border: 2px solid rgba(255,190,215,.8);
   clip-path: inset(0 0 0 0);
 }
+#hand-cursor.grab { transform: scale(.7); background: radial-gradient(circle, rgba(255,235,244,.9) 0%, rgba(255,150,195,.35) 55%, rgba(255,150,195,0) 72%); box-shadow: 0 0 0 2px rgba(255,190,215,.85); }
+#hand-cursor { transition: opacity .3s, transform .2s; }
 #end-menu { justify-content: flex-end; padding-bottom: 70px; background: none; pointer-events: none; }
 #end-menu button { pointer-events: auto; font-size: 14px; padding: 8px 22px; }
 #end-menu.hidden button { pointer-events: none; }

@@ -42,7 +42,8 @@ npm run dev
 | 第 2 幕 → 流星坠落 | 打响指 | 单击 | 空格 |
 | 第 4 幕 → 照片，第 5 幕 → 祝福 | 捏合（拇指碰食指） | 双击 | 空格 或 P |
 | 旋转视角 | 手往左右移动 | 拖动 | ← → |
-| 放大照片 | 食指指向照片停 1 秒 | 单击照片 | 1–9 |
+| 放大照片 | 握拳把光标移到照片上（照片会微微放大高亮），再张开手掌 | 单击照片 | 1–9 |
+| 关闭放大的照片 | 握拳 | 再单击 | Esc |
 | 回到上一幕 | | 右键 | Backspace |
 | 重新开始 | | 结尾按钮 | R |
 
@@ -52,4 +53,4 @@ npm run dev
 
 ## 技术
 
-Three.js 粒子 + UnrealBloom 辉光，MediaPipe Hand Landmarker 识别手势，Vite 打包。字体 Great Vibes 使用 SIL Open Font License（见 `public/fonts/OFL.txt`）。
+Three.js 粒子 + UnrealBloom 辉光，MediaPipe Hand Landmarker 识别手势，Vite 打包。字体 Great Vibes 使用 SIL Open Font License（见 `public/fonts/OFL.txt`）。驯鹿模型是 Quaternius 的 Stag（CC0 公共领域），粒子跟随模型自带的奔跑动画。

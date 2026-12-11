@@ -1,7 +1,6 @@
 // 各幕的粒子目标形状。每个生成函数返回 { pos, col, extra } 三个长度为 N 的数组。
 // 坐标单位：地面在 y=0，圣诞树高约 11，镜头看向 (0, 5, 0)。
 
-import { ART_W, ART_H, DEER, drawStatic, drawDetail, legParts } from './sleighArt.js';
 
 export const PALETTE = {
   pink: [1.0, 0.62, 0.78],
@@ -173,145 +172,112 @@ function wrap(ctx, text, maxW) {
   return lines;
 }
 
-// ---------- 圣诞老人雪橇 + 驯鹿 ----------
-// 从精细剪影上采样：外轮廓密集（发光的描边感）、内部稀疏填充、细节线（缰绳/铃铛/花纹）单独一层。
-// 驯鹿的每条腿单独采样并记录腿根位置，飞行时绕腿根摆动，形成奔跑动画。
-// 返回 pos（局部坐标）、kind（0 轮廓 1 填充 2 细节）、leg（-1 或腿编号）、deer（-1 或驯鹿编号）、legs（腿的参数）
-export function sampleSleigh(N) {
-  const W = ART_W, H = ART_H;
-  const mask = (draw) => {
-    const c = document.createElement('canvas');
-    c.width = W;
-    c.height = H;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    draw(ctx);
-    const d = ctx.getImageData(0, 0, W, H).data;
-    const a = new Uint8Array(W * H);
-    for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] > 110 ? 1 : 0;
-    return a;
-  };
-  const stat = mask(drawStatic);
-  const detail = mask(drawDetail);
-  const parts = legParts();
-  const legMasks = parts.map((p) => mask((ctx) => p.draw(ctx)));
-  const anyLeg = new Uint8Array(W * H);
-  legMasks.forEach((m) => { for (let i = 0; i < m.length; i++) anyLeg[i] |= m[i]; });
-
-  const R = 2; // 轮廓判定的邻域
-  const isEdge = (m, x, y) =>
-    !m[y * W + x - R] || !m[y * W + x + R] || !m[(y - R) * W + x] || !m[(y + R) * W + x];
-  // 候选点：[x, y, kind, leg]
-  const cand = [];
-  const step = 2;
-  for (let y = R; y < H - R; y += step) {
-    for (let x = R; x < W - R; x += step) {
-      const i = y * W + x;
-      if (stat[i]) {
-        if (isEdge(stat, x, y)) { if (!anyLeg[i]) cand.push([x, y, 0, -1, 1.0]); }
-        else if ((x + y) % 6 === 0) cand.push([x, y, 1, -1, 0.35]);
-      }
-      if (detail[i]) cand.push([x, y, 2, -1, 0.9]);
-      for (let k = 0; k < legMasks.length; k++) {
-        const m = legMasks[k];
-        if (!m[i] || stat[i]) continue;
-        if (isEdge(m, x, y)) cand.push([x, y, 0, k, 1.0]);
-        else if ((x + y) % 6 === 0) cand.push([x, y, 1, k, 0.35]);
-      }
-    }
-  }
-  // 按权重抽样（累积分布 + 二分）
-  const cum = new Float64Array(cand.length);
-  let tot = 0;
-  for (let k = 0; k < cand.length; k++) { tot += cand[k][4]; cum[k] = tot; }
-  const scale = 19 / 1500, cx = W / 2, cy = H / 2 - 20;
-  const out = {
-    pos: new Float32Array(N * 3),
-    kind: new Uint8Array(N),
-    leg: new Int8Array(N),
-    deer: new Int8Array(N),
-    legs: parts.map((p) => ({
-      x: (p.pivot[0] - cx) * scale,
-      y: -(p.pivot[1] - cy) * scale,
-      deer: p.deer,
-      back: p.back,
-      off: p.off,
-    })),
-  };
-  const deerX = DEER.map(([x]) => x);
-  for (let n = 0; n < N; n++) {
-    const r = Math.random() * tot;
-    let lo = 0, hi = cand.length - 1;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < r) lo = mid + 1; else hi = mid; }
-    const [x, y, kind, leg] = cand[lo];
-    const jx = x + (Math.random() - 0.5) * step, jy = y + (Math.random() - 0.5) * step;
-    out.pos[n * 3] = (jx - cx) * scale;
-    out.pos[n * 3 + 1] = -(jy - cy) * scale;
-    out.pos[n * 3 + 2] = (Math.random() - 0.5) * (kind === 1 ? 0.5 : 0.2);
-    out.kind[n] = kind;
-    out.leg[n] = leg;
-    // 属于哪只驯鹿：腿直接知道；其余按横坐标就近（雪橇部分为 -1）
-    if (leg >= 0) out.deer[n] = parts[leg].deer;
-    else if (x < 640) out.deer[n] = -1;
-    else {
-      let best = 0;
-      for (let d = 1; d < deerX.length; d++) if (Math.abs(x - deerX[d]) < Math.abs(x - deerX[best])) best = d;
-      out.deer[n] = best;
-    }
-  }
-  return out;
-}
-
-// ---------- 圣诞树（含粉色爱心、礼物盒、地面光环）----------
-// extra[i] = 生长参数 0~1：生长进度超过它时该粒子才上树
 export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
   const s = alloc(N);
-  const H = 11, R = 4.4;
-  const nGarland = Math.floor(N * 0.3);
-  const nBody = Math.floor(N * 0.36);
-  const nLights = Math.floor(N * 0.05);
+  const H = 11, R = 4.1;
+  const nBranch = Math.floor(N * 0.56);
+  const nRibbon = Math.floor(N * 0.08);
+  const nBeads = Math.floor(N * 0.05);
+  const nOrn = Math.floor(N * 0.07);
   const nHeart = Math.floor(N * 0.06);
-  const nGifts = Math.floor(N * 0.06);
   let i = 0;
-  const put = (x, y, z, c, g, jitter = 0.06) => {
+  const put = (x, y, z, c, g, jitter = 0.04, b = 1) => {
+    if (i >= N) return;
     s.pos[i * 3] = x * scale + offset[0];
     s.pos[i * 3 + 1] = y * scale + offset[1];
     s.pos[i * 3 + 2] = z * scale + offset[2];
-    setCol(s.col, i, c, jitter);
+    setCol(s.col, i, [c[0] * b, c[1] * b, c[2] * b], jitter);
     s.extra[i] = g;
     i++;
   };
-  const radiusAt = (h) => {
-    // 层次：用正弦做出几层“树枝”的轮廓
-    const wave = Math.max(0, Math.sin((h * 5.5 + 0.1) * Math.PI * 2));
-    return Math.pow(1 - h, 1.05) * R * (0.82 + 0.28 * wave);
+  // 轮廓：修长的圆锥，下摆微微收进，线条更柔和
+  const radiusAt = (h) => R * Math.pow(1 - h, 1.12) * (0.9 + 0.1 * Math.sin(h * Math.PI));
+  // 颜色随高度渐变：下方玫瑰粉/淡紫 → 上方柔粉/珍珠白
+  const tint = (h, tip) => {
+    const lo = Math.random() < 0.7 ? PALETTE.rose : PALETTE.lilac;
+    const hi = Math.random() < 0.6 ? PALETTE.softPink : PALETTE.white;
+    const m = Math.min(1, h * 0.9 + tip * 0.35);
+    return [lo[0] + (hi[0] - lo[0]) * m, lo[1] + (hi[1] - lo[1]) * m, lo[2] + (hi[2] - lo[2]) * m];
   };
 
-  // 螺旋灯带：两条交错
-  for (let k = 0; k < nGarland; k++) {
-    // 按周长分配：越往上圈越小，粒子也越少，避免树尖过亮
-    const h = 1 - Math.sqrt(1 - Math.random() * 0.97);
-    const r = radiusAt(h) * rand(0.97, 1.08) + 0.05;
-    const a = h * 7.5 * Math.PI * 2 + (k % 2) * Math.PI + rand(-0.06, 0.06);
-    put(Math.cos(a) * r, h * H + 0.3 + rand(-0.06, 0.06), Math.sin(a) * r,
-      Math.random() < 0.45 ? PALETTE.white : PALETTE.softPink, h, 0.03);
+  // 1) 层层下垂的枝条：按黄金角排布，每根枝条像一片羽状的冷杉枝，枝尖微微上翘
+  const GOLD = Math.PI * (3 - Math.sqrt(5));
+  const nBr = 150;
+  const branches = [];
+  for (let k = 0; k < nBr; k++) {
+    const h = 0.04 + 0.9 * Math.pow(k / nBr, 0.85);
+    const tier = Math.sin(h * 7 * Math.PI * 2) * 0.5 + 0.5; // 隐约分出几层
+    const L = radiusAt(h) * (0.86 + 0.16 * tier) * rand(0.94, 1.04);
+    branches.push({ h, a: k * GOLD * 3 + rand(-0.1, 0.1), L, y0: h * H + 0.35 });
   }
-  // 树身
-  for (let k = 0; k < nBody; k++) {
-    const h = 1 - Math.sqrt(Math.random());
-    const r = radiusAt(h) * Math.pow(Math.random(), 0.35);
-    const a = Math.random() * Math.PI * 2;
-    put(Math.cos(a) * r, h * H + 0.3 + rand(-0.1, 0.1), Math.sin(a) * r,
-      Math.random() < 0.75 ? PALETTE.pink : PALETTE.lilac, h, 0.08);
+  const wsum = branches.reduce((t, b) => t + b.L + 0.2, 0);
+  const branchPoint = (b, t, out) => {
+    const r = b.L * t;
+    const y = b.y0 - b.L * (0.24 * t - 0.15 * t * t); // 先下垂、再轻轻上翘
+    out[0] = Math.cos(b.a) * r; out[1] = y; out[2] = Math.sin(b.a) * r;
+    return out;
+  };
+  const tmp = [0, 0, 0];
+  for (const b of branches) {
+    const n = Math.round((nBranch * (b.L + 0.2)) / wsum);
+    const ca = Math.cos(b.a + Math.PI / 2), sa = Math.sin(b.a + Math.PI / 2);
+    for (let k = 0; k < n; k++) {
+      const t = Math.pow(Math.random(), 0.6);
+      branchPoint(b, t, tmp);
+      let x = tmp[0], y = tmp[1], z = tmp[2];
+      if (Math.random() < 0.82) {
+        // 针叶：从主枝两侧斜向外伸出的细枝，越靠外越长，带一点上下起伏，枝条更蓬松
+        const side = rand(-1, 1);
+        const len = (0.1 + 0.5 * t) * Math.sqrt(Math.random()) * Math.min(1, b.L / 2.2 + 0.4);
+        x += (ca * side + Math.cos(b.a) * 0.55) * len;
+        z += (sa * side + Math.sin(b.a) * 0.55) * len;
+        y += -len * 0.3 + rand(-0.12, 0.1) * t;
+      }
+      const c = tint(b.h, t);
+      put(x, y, z, c, b.h, 0.04, 0.45 + 0.4 * t);
+    }
   }
-  // 小彩灯
-  for (let k = 0; k < nLights; k++) {
-    const h = Math.random() * 0.92;
-    const r = radiusAt(h) * rand(0.9, 1.05);
-    const a = Math.random() * Math.PI * 2;
-    const c = pick([PALETTE.gold, PALETTE.white, PALETTE.rose]);
-    // 每盏灯是一小团
-    const cx = Math.cos(a) * r, cy = h * H + 0.3, cz = Math.sin(a) * r;
-    put(cx + rand(-0.08, 0.08), cy + rand(-0.08, 0.08), cz + rand(-0.08, 0.08), c, Math.min(1, h + 0.05), 0.02);
+  // 2) 一条细丝带：均匀绕树 5 圈，按弧长分配粒子，树尖不会更密更亮
+  const turns = 5.2;
+  for (let k = 0; k < nRibbon; k++) {
+    const h = (1 - Math.sqrt(1 - Math.random() * 0.93)) * 0.95 + 0.03;
+    const r = radiusAt(h) * 0.96 + 0.18;
+    const a = h * turns * Math.PI * 2;
+    const w = rand(-0.07, 0.07);
+    put(Math.cos(a) * r, h * H + 0.35 - radiusAt(h) * 0.05 + w + rand(-0.02, 0.02), Math.sin(a) * r,
+      Math.random() < 0.55 ? PALETTE.white : PALETTE.softPink, h, 0.02, 0.4);
+  }
+  // 3) 串灯：沿另一条螺旋等距排列的小光珠
+  const beadCount = 64;
+  const perBead = Math.max(1, Math.floor(nBeads / beadCount));
+  for (let bI = 0; bI < beadCount; bI++) {
+    const h = 1 - Math.sqrt(1 - ((bI + 0.5) / beadCount) * 0.9);
+    const r = radiusAt(h) * 0.98 + 0.12;
+    const a = h * turns * Math.PI * 2 + Math.PI;
+    const cx = Math.cos(a) * r, cy = h * H + 0.25, cz = Math.sin(a) * r;
+    const c = bI % 3 === 0 ? PALETTE.gold : PALETTE.white;
+    for (let k = 0; k < perBead; k++) {
+      const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, rr = 0.07 * Math.cbrt(Math.random());
+      const q = Math.sqrt(1 - u * u);
+      put(cx + q * Math.cos(th) * rr, cy + u * rr, cz + q * Math.sin(th) * rr, c, h, 0.02, 0.55);
+    }
+  }
+  // 4) 挂在枝尖的小圆球：空心球壳，配色克制
+  const ornN = 34;
+  const perOrn = Math.max(1, Math.floor(nOrn / ornN));
+  const ornCols = [PALETTE.rose, PALETTE.gold, PALETTE.lilac, PALETTE.white];
+  for (let o = 0; o < ornN; o++) {
+    const b = branches[Math.floor(((o + 0.5) / ornN) * nBr * 0.92)];
+    branchPoint(b, 0.9, tmp);
+    const rad = 0.13 + (1 - b.h) * 0.1;
+    const cx = tmp[0], cy = tmp[1] - rad - 0.08, cz = tmp[2];
+    const c = ornCols[o % ornCols.length];
+    for (let k = 0; k < perOrn; k++) {
+      const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2;
+      const q = Math.sqrt(1 - u * u);
+      const rr = rad * (Math.random() < 0.85 ? 1 : Math.random());
+      put(cx + q * Math.cos(th) * rr, cy + u * rr, cz + q * Math.sin(th) * rr, c, b.h, 0.03, 0.5);
+    }
   }
   // 树顶粉色 3D 爱心：用经典心形曲线做轮廓，向两面鼓起成饱满的立体心
   // （单独记录范围，方便让它自己慢慢摆动，而不是跟着树转成侧面）
@@ -348,37 +314,15 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
     put(cx * sc * k, heartY + cy * sc * k, z, col, 1.0, jit);
   }
   s.heartEnd = i;
-  // 礼物盒
-  const gifts = [
-    { c: [2.6, 0, 1.9], w: 1.3, h: 1.1, col: PALETTE.softPink },
-    { c: [-2.8, 0, 1.3], w: 1.0, h: 0.9, col: PALETTE.gold },
-    { c: [0.4, 0, 3.1], w: 0.8, h: 0.7, col: PALETTE.lilac },
-  ];
-  for (let k = 0; k < nGifts; k++) {
-    const g = gifts[k % gifts.length];
-    const hw = g.w / 2;
-    let x, y, z, col = g.col;
-    if (Math.random() < 0.3) {
-      // 丝带：十字
-      if (Math.random() < 0.5) { x = rand(-0.06, 0.06); z = rand(-hw, hw); }
-      else { x = rand(-hw, hw); z = rand(-0.06, 0.06); }
-      y = Math.random() < 0.5 ? g.h : rand(0, g.h);
-      if (y < g.h) { if (Math.abs(x) < 0.1) z = Math.sign(rand(-1, 1)) * hw; else x = Math.sign(rand(-1, 1)) * hw; }
-      col = PALETTE.white;
-    } else {
-      const face = (Math.random() * 5) | 0;
-      x = rand(-hw, hw); y = rand(0, g.h); z = rand(-hw, hw);
-      if (face === 0) y = g.h; else if (face === 1) x = hw; else if (face === 2) x = -hw; else if (face === 3) z = hw; else z = -hw;
-    }
-    put(x + g.c[0], y + g.c[1], z + g.c[2], col, 0.05, 0.04);
-  }
-  // 地面光环（其余全部）
-  const rings = [4.9, 6.2, 7.5, 8.8];
+  // 5) 地面：两道细光环 + 稀疏的雪地微光（其余全部）
   while (i < N) {
-    const ring = pick(rings);
-    const r = ring + (Math.random() - 0.5) * 0.35;
+    const r0 = Math.random();
+    let r, b, c;
+    if (r0 < 0.3) { r = 5.0 + rand(-0.06, 0.06); b = 0.55; c = PALETTE.softPink; }
+    else if (r0 < 0.5) { r = 6.6 + rand(-0.05, 0.05); b = 0.4; c = PALETTE.lilac; }
+    else { r = 1.5 + Math.sqrt(Math.random()) * 7; b = 0.22; c = Math.random() < 0.5 ? PALETTE.white : PALETTE.lilac; }
     const a = Math.random() * Math.PI * 2;
-    put(Math.cos(a) * r, 0.02, Math.sin(a) * r, Math.random() < 0.8 ? PALETTE.lilac : PALETTE.white, 0.0, 0.05);
+    put(Math.cos(a) * r, 0.02 + rand(0, 0.04), Math.sin(a) * r, c, 0.0, 0.04, b);
   }
   return s;
 }

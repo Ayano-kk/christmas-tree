@@ -3,10 +3,12 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 import config from '../content/config.json';
 import { ParticleSystem } from './particles.js';
-import { starDust, titleText, sampleSleigh, christmasTree, blessingText, PALETTE } from './shapes.js';
+import { starDust, titleText, christmasTree, blessingText, PALETTE } from './shapes.js';
+import { buildTeam } from './team3d.js';
 import { backgroundStars, Snow, ShootingStars, Fireworks, Ripples } from './effects.js';
 import { Photos } from './photos.js';
 import { Music } from './music.js';
@@ -61,12 +63,20 @@ const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerH
 const camTarget = new THREE.Vector3(0, 5.2, 0);
 const cam = { yaw: 0, yawVel: 0, pitch: 0.1, dist: 24, goalDist: 24 };
 
+// 选择性辉光：先渲染一遍只算辉光（照片画成黑色，只负责遮挡），再正常渲染一遍叠上辉光。
+// 这样照片和粒子在同一个场景里有真实的前后遮挡，照片自己又不会被泛光糊成白块。
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.72, 0.42, 0.2);
+const bloomComposer = new EffectComposer(renderer);
+bloomComposer.renderToScreen = false;
+bloomComposer.addPass(new RenderPass(scene, camera));
+bloomComposer.addPass(bloom);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.72, 0.42, 0.2);
-// 照片单独渲染，不参与辉光，否则会被泛光糊成白块
-const photoScene = new THREE.Scene();
-composer.addPass(bloom);
+composer.addPass(new ShaderPass(new THREE.ShaderMaterial({
+  uniforms: { tDiffuse: { value: null }, bloomTexture: { value: bloom.renderTargetsHorizontal[0].texture } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; uniform sampler2D bloomTexture; varying vec2 vUv; void main(){ vec4 b = texture2D(tDiffuse, vUv); gl_FragColor = vec4(b.rgb + texture2D(bloomTexture, vUv).rgb, b.a); }',
+}), 'tDiffuse'));
 composer.addPass(new OutputPass());
 
 window.addEventListener('resize', () => {
@@ -74,6 +84,7 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
+  bloomComposer.setSize(window.innerWidth, window.innerHeight);
 });
 
 // ---------- 场景元素 ----------
@@ -90,7 +101,7 @@ scene.add(shooting.points);
 const fireworks = new Fireworks();
 scene.add(fireworks.points);
 const ripples = new Ripples(scene);
-const photos = new Photos(photoScene, photoUrls);
+const photos = new Photos(scene, photoUrls);
 const music = new Music(musicUrl);
 
 // ---------- 形状（字体加载后再生成文字）----------
@@ -102,6 +113,7 @@ const N_TRAIL = Math.floor(N * 0.1);
 const N_TREE = Math.floor(N * 0.62);
 const N_TREE6 = Math.floor(N * 0.46);
 const N_BLESS = Math.floor(N * 0.2);
+let NT = N_SLEIGH, NTT = N_SLEIGH + N_TRAIL; // 雪橇队实际粒子数、加上尾迹
 async function buildShapes() {
   try {
     const face = new FontFace('Great Vibes', `url(${BASE}fonts/GreatVibes-Regular.ttf)`);
@@ -113,7 +125,9 @@ async function buildShapes() {
   shapes.dim = starDust(N);
   for (let i = 0; i < shapes.dim.col.length; i++) shapes.dim.col[i] *= 0.45;
   shapes.title = titleText(N_TITLE, TITLE, { center: [0, 6.2, 0], width: 21 });
-  shapes.sleigh = sampleSleigh(N_SLEIGH);
+  shapes.team = await buildTeam(N_SLEIGH, BASE + 'models/stag.glb');
+  NT = Math.min(shapes.team.count, N_SLEIGH);
+  NTT = NT + N_TRAIL;
   shapes.tree = christmasTree(N_TREE);
   shapes.treeLeft = christmasTree(N_TREE6, { offset: [-6.3, 0.2, 0], scale: 0.84 });
   shapes.blessing = blessingText(N_BLESS, NAME, BLESSING, { center: [6.2, 6.6, 0], width: 11.5 });
@@ -126,7 +140,7 @@ const HINTS = {
   2: '打响指（或单击）让雪橇化作流星',
   3: '',
   4: '捏合手指或双击，展开照片',
-  5: '点击照片放大 · 捏合手指或双击，送上祝福',
+  5: '握拳移到照片上、张开手掌放大，再握拳关闭（也可单击）· 捏合或双击送上祝福',
   6: '按 R 或点击“再看一遍”从头开始',
 };
 const AUTO_DURATION = { 1: 10, 2: 12, 4: 20, 5: 20 };
@@ -142,7 +156,8 @@ const S = {
   growth: 0,
   spinSpeed: 0,
   burstTimer: 0,
-  pointHover: { index: -1, t: 0 },
+  fistHover: -1,
+  fistHoverAt: 0,
 };
 
 const hintEl = document.getElementById('hint');
@@ -188,16 +203,16 @@ function enter(n) {
       ps.stiffMul = 2.4; // 跟得更紧，奔跑动作才清晰
       S.explode = 1;
       S.sleighAnchor.set(-22, 8, 0);
-      // 颜色：雪橇本体粉白，尾迹淡金
-      ps.setTargets(shapes.dim, { from: N_SLEIGH + N_TRAIL });
-      const kind = shapes.sleigh.kind;
-      for (let i = 0; i < N_SLEIGH + N_TRAIL; i++) {
-        let c, b = 1;
-        if (i >= N_SLEIGH) { c = Math.random() < 0.5 ? PALETTE.gold : PALETTE.pink; b = 0.7; }
-        else if (kind[i] === 0) c = Math.random() < 0.6 ? PALETTE.softPink : PALETTE.white; // 轮廓
-        else if (kind[i] === 2) c = Math.random() < 0.5 ? PALETTE.gold : PALETTE.white; // 细节
-        else { c = PALETTE.pink; b = 0.5; } // 填充
-        ps.targetCol[i * 3] = c[0] * b; ps.targetCol[i * 3 + 1] = c[1] * b; ps.targetCol[i * 3 + 2] = c[2] * b;
+      // 颜色：雪橇队用模型自带的配色，尾迹淡金
+      ps.setTargets(shapes.dim, { from: NTT });
+      const TC0 = shapes.team.col;
+      for (let i = 0; i < NTT; i++) {
+        if (i < NT) {
+          ps.targetCol[i * 3] = TC0[i * 3] * TEAM_B; ps.targetCol[i * 3 + 1] = TC0[i * 3 + 1] * TEAM_B; ps.targetCol[i * 3 + 2] = TC0[i * 3 + 2] * TEAM_B;
+        } else {
+          const c = Math.random() < 0.5 ? PALETTE.gold : PALETTE.pink;
+          ps.targetCol[i * 3] = c[0] * 0.6; ps.targetCol[i * 3 + 1] = c[1] * 0.6; ps.targetCol[i * 3 + 2] = c[2] * 0.6;
+        }
         ps.spin[i] = 0;
       }
       break;
@@ -206,14 +221,10 @@ function enter(n) {
       S.cometStart.copy(S.sleighAnchor);
       S.cometHead = 0;
       S.landed = false;
+      // 记下雪橇队此刻的形状：粒子从这里一颗颗剥离、汇成彗星，不会先挤成一个亮球
+      S.cometFrom = ps.targets.slice(0, NTT * 3);
       ps.swirl = 0;
       ps.stiffMul = 2.2;
-      for (let i = 0; i < N_SLEIGH + N_TRAIL; i++) {
-        // 流星粒子很集中，颜色调暗一些避免过曝
-        const c = Math.random() < 0.4 ? PALETTE.white : PALETTE.softPink;
-        const b = 0.45;
-        ps.targetCol[i * 3] = c[0] * b; ps.targetCol[i * 3 + 1] = c[1] * b; ps.targetCol[i * 3 + 2] = c[2] * b;
-      }
       break;
     case 4:
       S.growth = 0;
@@ -301,7 +312,8 @@ function sleighPath(t, out) {
 }
 
 const vA = new THREE.Vector3(), vB = new THREE.Vector3();
-const DEER_CX = [-0.63, 3.3, 7.2]; // 三只驯鹿在雪橇局部坐标里的大致中心
+const TEAM_B = 0.62; // 雪橇队整体亮度
+const TEAM_YAW = -0.32; // 斜侧着飞，带出纵深
 
 // 树顶爱心：不跟树一起转，而是自己左右慢慢摆动，始终能看出心形
 function freeHeart(shape, from) {
@@ -330,86 +342,78 @@ function updateScene(dt, time) {
   const R = ps.rand, T = ps.targets;
 
   if (S.scene === 2) {
-    const nShape = N_SLEIGH;
     // 前 1 秒：保持炸散
     S.explode = Math.max(0, (S.explode || 0) - dt * 0.9);
     sleighPath(t, S.sleighAnchor);
     const a = S.sleighAnchor;
-    const tilt = Math.sin(t * 1.6) * 0.05;
+    const L = shapes.team.update(t);
+    // 整队：斜侧 3/4 视角 + 随飞行轻轻俯仰、起伏
+    const tilt = 0.06 + Math.sin(t * 1.6) * 0.04;
     const ct = Math.cos(tilt), st = Math.sin(tilt);
-    const sl = shapes.sleigh;
-    const L = sl.pos;
-    // 奔跑：每条腿绕腿根摆动，前后腿反相；每只驯鹿身体随步伐起伏
-    const w = 7.5;
-    const legRot = sl.legs.map((g) => {
-      const ph = w * t + g.deer * 0.9 + g.off + (g.back ? Math.PI : 0);
-      const ang = (g.back ? 0.32 : 0.42) * Math.sin(ph);
-      return [Math.cos(ang), Math.sin(ang)];
-    });
-    const deerBob = [0, 1, 2].map((d) => [0.1 * Math.sin(w * t * 2 + d * 1.8), 0.035 * Math.sin(w * t + d * 0.9)]);
-    // 雪橇本身轻轻上下晃
-    const sleighBob = 0.08 * Math.sin(t * 2.2);
-    for (let i = 0; i < nShape; i++) {
-      let lx = L[i * 3], ly = L[i * 3 + 1];
-      const lg = sl.leg[i];
-      if (lg >= 0) {
-        const g = sl.legs[lg];
-        const [c, sn] = legRot[lg];
-        const dx = lx - g.x, dy = ly - g.y;
-        lx = g.x + dx * c - dy * sn;
-        ly = g.y + dx * sn + dy * c;
-      }
-      const d = sl.deer[i];
-      if (d >= 0) {
-        // 身体起伏 + 绕自身轻微俯仰
-        const [bob, pitch] = deerBob[d];
-        ly += bob + (lx - DEER_CX[d]) * pitch * 0.3;
-      } else ly += sleighBob;
-      T[i * 3] = a.x + lx * ct - ly * st;
-      T[i * 3 + 1] = a.y + lx * st + ly * ct;
-      T[i * 3 + 2] = a.z + L[i * 3 + 2];
+    const cy = Math.cos(TEAM_YAW), sy = Math.sin(TEAM_YAW);
+    const bob = 0.1 * Math.sin(t * 2.2);
+    for (let i = 0; i < NT; i++) {
+      const lx = L[i * 3], ly = L[i * 3 + 1] + bob, lz = L[i * 3 + 2];
+      const x1 = lx * ct - ly * st, y1 = lx * st + ly * ct;
+      T[i * 3] = a.x + x1 * cy + lz * sy;
+      T[i * 3 + 1] = a.y + y1;
+      T[i * 3 + 2] = a.z - x1 * sy + lz * cy;
     }
     // 尾迹：从雪橇尾部不断向后流出的光尘
-    for (let i = nShape; i < N_SLEIGH + N_TRAIL; i++) {
+    const tx = -8.2, ty = -0.6;
+    for (let i = NT; i < NTT; i++) {
       const ph = (R[i * 4] + t * 0.35) % 1;
       sleighPath(Math.max(0, t - ph * 1.2), vA);
       const spread = 0.2 + ph * 2.2;
-      T[i * 3] = vA.x - 9.0 - ph * 5 + (R[i * 4 + 1] - 0.5) * spread;
-      T[i * 3 + 1] = vA.y - 0.9 - ph * 0.8 + Math.sin(ph * 9 + R[i * 4 + 2] * 6) * 0.35 * ph + (R[i * 4 + 2] - 0.5) * spread;
-      T[i * 3 + 2] = vA.z + (R[i * 4 + 3] - 0.5) * spread;
+      const lx = tx - ph * 5 + (R[i * 4 + 1] - 0.5) * spread;
+      const ly = ty - ph * 0.8 + Math.sin(ph * 9 + R[i * 4 + 2] * 6) * 0.35 * ph + (R[i * 4 + 2] - 0.5) * spread;
+      const lz = (R[i * 4 + 3] - 0.5) * spread;
+      T[i * 3] = vA.x + lx * cy + lz * sy;
+      T[i * 3 + 1] = vA.y + ly;
+      T[i * 3 + 2] = vA.z - lx * sy + lz * cy;
     }
     ps.scatter = Math.max(ps.scatter, S.explode * 0.6);
   }
 
   if (S.scene === 3) {
-    S.cometHead += dt / 2.4;
+    S.cometHead += dt / 2.6;
     const h = S.cometHead;
     const s0 = S.cometStart;
-    for (let i = 0; i < N_SLEIGH + N_TRAIL; i++) {
-      const q = Math.min(1, Math.max(0, h - R[i * 4] * 0.55));
+    const TC = ps.targetCol;
+    for (let i = 0; i < NTT; i++) {
+      const q = Math.min(1, Math.max(0, h - R[i * 4] * 0.6));
       const e = q * q * (3 - 2 * q);
-      const rad = (1 - q) * 3.2;
-      const ang = q * Math.PI * 4 + R[i * 4 + 1] * 0.3;
-      const jit = 0.25 + (1 - q) * (0.6 + R[i * 4] * 2.2);
-      let x = s0.x + (0 - s0.x) * e + Math.cos(ang) * rad + (R[i * 4 + 2] - 0.5) * jit;
-      let y = s0.y + (0.3 - s0.y) * e + (R[i * 4 + 3] - 0.5) * jit;
-      let z = s0.z + (0 - s0.z) * e + Math.sin(ang) * rad + (R[i * 4 + 1] - 0.5) * jit;
-      if (q >= 1) {
-        // 落地后向四周溅开成一圈
-        const a2 = R[i * 4 + 1] * Math.PI * 2;
-        const r2 = 1.2 + R[i * 4 + 2] * 5;
-        x = Math.cos(a2) * r2; y = 0.15 + R[i * 4 + 3] * 0.5; z = Math.sin(a2) * r2;
-      }
+      // 每颗粒子落向地面光环上各自的位置，而不是挤到同一个点：越接近地面越散开，没有亮斑
+      const a2 = R[i * 4 + 1] * Math.PI * 2;
+      const r2 = 2.2 + R[i * 4 + 2] * 5.5;
+      const ex = Math.cos(a2) * r2, ey = 0.1 + R[i * 4 + 3] * 0.35, ez = Math.sin(a2) * r2;
+      // 飞行途中：螺旋下落的彗星，彗头保持一定体积
+      const fly = Math.sin(q * Math.PI); // 中途最散，起止收拢
+      const rad = 0.9 + fly * 1.6;
+      const ang = q * Math.PI * 3 + R[i * 4 + 1] * Math.PI * 2;
+      const jit = 0.5 + (1 - q) * R[i * 4] * 1.8;
+      const ce = e * e; // 落点散开得晚一点，前半程仍是一颗彗星
+      const hx = s0.x + (0 - s0.x) * e + ex * ce + (Math.cos(ang) * rad + (R[i * 4 + 2] - 0.5) * jit) * (1 - ce);
+      const hy = s0.y + (ey - s0.y) * e + (R[i * 4 + 3] - 0.5) * jit * (1 - ce);
+      const hz = s0.z + (0 - s0.z) * e + ez * ce + (Math.sin(ang) * rad + (R[i * 4 + 1] - 0.5) * jit) * (1 - ce);
+      const k0 = Math.min(1, q * 2.5), k = k0 * k0 * (3 - 2 * k0);
+      const F = S.cometFrom;
+      const x = F[i * 3] + (hx - F[i * 3]) * k;
+      const y = F[i * 3 + 1] + (hy - F[i * 3 + 1]) * k;
+      const z = F[i * 3 + 2] + (hz - F[i * 3 + 2]) * k;
       T[i * 3] = x; T[i * 3 + 1] = y; T[i * 3 + 2] = z;
+      // 亮度：飞行时柔和，越接近地面越暗，落地后只剩淡淡一圈
+      const c = i % 5 < 2 ? PALETTE.white : PALETTE.softPink;
+      const br = 0.4 - 0.24 * e;
+      TC[i * 3] = c[0] * br; TC[i * 3 + 1] = c[1] * br; TC[i * 3 + 2] = c[2] * br;
     }
-    if (!S.landed && h > 1.05) {
+    if (!S.landed && h > 1.0) {
       S.landed = true;
       vB.set(0, 0, 0);
       ripples.spawn(vB, 0);
-      ripples.spawn(vB, 0.35);
-      ripples.spawn(vB, 0.7);
+      ripples.spawn(vB, 0.5);
     }
-    if (h > 1.75) enter(4);
+    if (h > 1.7) enter(4);
   }
 
   if (S.scene === 4) {
@@ -425,7 +429,7 @@ function updateScene(dt, time) {
         const a = R[i * 4 + 1] * Math.PI * 2 + time * (0.5 + R[i * 4] * 0.8);
         const r = 2 + R[i * 4 + 2] * 6;
         T[i * 3] = Math.cos(a) * r; T[i * 3 + 1] = 0.2 + R[i * 4 + 3] * 0.8; T[i * 3 + 2] = Math.sin(a) * r;
-        TC[i * 3] = C[i * 3] * 0.3; TC[i * 3 + 1] = C[i * 3 + 1] * 0.3; TC[i * 3 + 2] = C[i * 3 + 2] * 0.3;
+        TC[i * 3] = C[i * 3] * 0.2; TC[i * 3 + 1] = C[i * 3 + 1] * 0.2; TC[i * 3 + 2] = C[i * 3 + 2] * 0.2;
       }
     }
   }
@@ -555,7 +559,15 @@ const gestures = new Gestures({
     const sp = handScreen();
     if ((type === 'fist' || type === 'palm') && S.scene === 1) next();
     if (type === 'snap' && S.scene === 2) snap(sp);
-    if (type === 'pinch' && (S.scene === 4 || S.scene === 5)) next();
+    if (type === 'pinch' && (S.scene === 4 || (S.scene === 5 && photos.zoomed < 0))) next();
+    if (S.scene === 5) {
+      // 放大后握拳 → 关闭；握拳停在照片上再张开手掌 → 放大
+      if (type === 'fist' && photos.zoomed >= 0) photos.toggleZoom(photos.zoomed);
+      if (type === 'palm' && photos.zoomed < 0 && S.fistHover >= 0 && performance.now() - S.fistHoverAt < 900) {
+        photos.toggleZoom(S.fistHover);
+        S.fistHover = -1;
+      }
+    }
     if (type === 'palm' && S.scene === 6) {
       vB.set(-8 + Math.random() * 16, 11 + Math.random() * 4, -6);
       fireworks.burst(vB);
@@ -662,6 +674,8 @@ function loop() {
     if (!input.dragging && !input.keyYaw) cam.yaw *= Math.pow(0.6, dt);
   }
   cam.goalDist = S.scene === 6 ? 25.5 : 24;
+  // 照片环绕时镜头略微抬高，螺旋的前后层次更明显
+  cam.pitch += ((S.scene === 5 ? 0.2 : 0.1) - cam.pitch) * Math.min(1, dt * 0.8);
   cam.dist += (cam.goalDist - cam.dist) * Math.min(1, dt * 1.5);
   camera.position.set(
     camTarget.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist,
@@ -689,21 +703,20 @@ function loop() {
     handCursor.style.opacity = 0;
   }
 
-  // 手指指向照片 1 秒放大
-  if (S.scene === 5 && hand.present && hand.point) {
+  // 握拳时手所在的照片高亮；之后张开手掌就放大它
+  if (S.scene === 5 && hand.present && hand.fist && photos.zoomed < 0) {
     raycaster.setFromCamera(new THREE.Vector2(hand.x * 2 - 1, -(hand.y * 2 - 1)), camera);
     const i = photos.pick(raycaster);
-    if (i >= 0 && i === S.pointHover.index) {
-      S.pointHover.t += dt;
-      if (S.pointHover.t > 1) {
-        photos.toggleZoom(i);
-        S.pointHover.t = -1.5;
-      }
-    } else {
-      S.pointHover.index = i;
-      S.pointHover.t = 0;
-    }
+    photos.hover = i;
+    if (i >= 0) { S.fistHover = i; S.fistHoverAt = performance.now(); }
+  } else if (S.scene === 5 && !hand.present && input.mouseActive > 0 && photos.zoomed < 0) {
+    raycaster.setFromCamera(input.mouse, camera);
+    photos.hover = photos.pick(raycaster);
+  } else if (!(hand.present && hand.palm)) {
+    photos.hover = -1;
   }
+  canvas.style.cursor = photos.hover >= 0 && !hand.present ? 'pointer' : '';
+  handCursor.classList.toggle('grab', !!(hand.present && hand.fist));
 
   const pulse = music.update(dt);
   ps.material.uniforms.uPulse.value = pulse;
@@ -715,11 +728,10 @@ function loop() {
   ripples.update(dt);
   photos.update(dt, camera, ps.spinCenter.clone().setY(0));
 
+  photos.setDark(true);
+  bloomComposer.render();
+  photos.setDark(false);
   composer.render();
-  renderer.autoClear = false;
-  renderer.clearDepth();
-  renderer.render(photoScene, camera);
-  renderer.autoClear = true;
   requestAnimationFrame(loop);
 }
 

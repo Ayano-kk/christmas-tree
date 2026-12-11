@@ -195,8 +195,9 @@ export class Ripples {
       const t = m.userData.t;
       if (t < 0) return true;
       const L = 2.6;
-      m.scale.setScalar(0.5 + t * 4.2);
-      m.material.opacity = Math.max(0, 1 - t / L) * 0.9;
+      // 从较大的半径开始、慢慢淡入，避免落点出现一个刺眼的小亮圈
+      m.scale.setScalar(1.6 + t * 3.6);
+      m.material.opacity = Math.min(1, t / 0.4) * Math.max(0, 1 - t / L) * 0.22;
       if (t > L) {
         this.scene.remove(m);
         m.material.dispose();
