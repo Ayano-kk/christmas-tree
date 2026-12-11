@@ -9,7 +9,7 @@
 | 内容 | 位置 |
 | --- | --- |
 | 标题、名字、祝福语、是否自动播放 | `content/config.json` |
-| 照片（建议 6 到 12 张，按文件名排序） | `content/photos/` |
+| 照片（建议 10 张左右，按文件名排序） | `content/photos/` |
 | 背景音乐（可选，mp3） | 放进 `content/music/`，并在 `config.json` 的 `music` 里写文件名 |
 
 不放音乐时，网页会实时合成八音盒版的 Jingle Bells 和 We Wish You a Merry Christmas（公有领域曲目）。

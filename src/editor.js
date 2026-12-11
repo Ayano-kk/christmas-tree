@@ -66,7 +66,7 @@ export function mountEditor(config, photoUrls, musicKeys) {
       ${musicNames.map((n) => `<option value="${n}">${n}</option>`).join('')}</select>
     <div class="row"><button id="ed-music-up">上传 mp3</button></div>
     <label><input type="checkbox" id="ed-auto"> 默认自动播放</label>
-    <label>照片（${photoUrls.length} 张，建议 6 到 12 张）</label>
+    <label>照片（${photoUrls.length} 张，建议 10 张左右）</label>
     <div class="photos" id="ed-photos"></div>
     <div class="row"><button id="ed-photo-up">添加照片</button></div>
     <div class="row"><button id="ed-save">保存并刷新</button></div>

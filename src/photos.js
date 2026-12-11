@@ -64,7 +64,8 @@ export class Photos {
   }
 
   async build() {
-    const list = this.urls.length ? this.urls : new Array(6).fill(null);
+    // 没放照片时显示 10 个占位卡片
+    const list = this.urls.length ? this.urls : new Array(10).fill(null);
     const imgs = await Promise.all(list.map((u) => (u ? loadImage(u) : null)));
     const geo = new THREE.PlaneGeometry(CARD_W, CARD_H);
     const n = list.length;
@@ -86,8 +87,9 @@ export class Photos {
       const r = (1 - h) * 4.0;
       mesh.userData.origin = new THREE.Vector3(Math.cos(a) * r, h * 11 + 0.3, Math.sin(a) * r);
       mesh.userData.angle = (i / n) * Math.PI * 2;
-      mesh.userData.height = 4.6 + Math.sin(i * 2.1) * 2.2;
-      mesh.userData.radius = 7.2 + (i % 2) * 0.9;
+      // 高低错开三层，内外错开两圈，10 张左右也不会挤在一起
+      mesh.userData.height = 2.6 + (i % 3) * 2.6 + Math.sin(i * 2.1) * 0.5;
+      mesh.userData.radius = 7.0 + (i % 2) * 1.2;
       mesh.userData.delay = (i / n) * 0.35;
       mesh.userData.zoom = 0;
       mesh.visible = false;
