@@ -1,6 +1,8 @@
 // 各幕的粒子目标形状。每个生成函数返回 { pos, col, extra } 三个长度为 N 的数组。
 // 坐标单位：地面在 y=0，圣诞树高约 11，镜头看向 (0, 5, 0)。
 
+import { ART_W, ART_H, DEER, drawStatic, drawDetail, legParts } from './sleighArt.js';
+
 export const PALETTE = {
   pink: [1.0, 0.62, 0.78],
   softPink: [1.0, 0.7, 0.84],
@@ -171,162 +173,92 @@ function wrap(ctx, text, maxW) {
   return lines;
 }
 
-// ---------- 圣诞老人雪橇 + 驯鹿（线稿）----------
-export function sleighLocal(N) {
-  return sampleCanvas(N, 1500, 560, (ctx) => {
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 7;
+// ---------- 圣诞老人雪橇 + 驯鹿 ----------
+// 从精细剪影上采样：外轮廓密集（发光的描边感）、内部稀疏填充、细节线（缰绳/铃铛/花纹）单独一层。
+// 驯鹿的每条腿单独采样并记录腿根位置，飞行时绕腿根摆动，形成奔跑动画。
+// 返回 pos（局部坐标）、kind（0 轮廓 1 填充 2 细节）、leg（-1 或腿编号）、deer（-1 或驯鹿编号）、legs（腿的参数）
+export function sampleSleigh(N) {
+  const W = ART_W, H = ART_H;
+  const mask = (draw) => {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    draw(ctx);
+    const d = ctx.getImageData(0, 0, W, H).data;
+    const a = new Uint8Array(W * H);
+    for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] > 110 ? 1 : 0;
+    return a;
+  };
+  const stat = mask(drawStatic);
+  const detail = mask(drawDetail);
+  const parts = legParts();
+  const legMasks = parts.map((p) => mask((ctx) => p.draw(ctx)));
+  const anyLeg = new Uint8Array(W * H);
+  legMasks.forEach((m) => { for (let i = 0; i < m.length; i++) anyLeg[i] |= m[i]; });
 
-    // 雪橇：车身
-    ctx.beginPath();
-    ctx.moveTo(130, 230);
-    ctx.bezierCurveTo(120, 300, 160, 340, 230, 345);
-    ctx.lineTo(420, 345);
-    ctx.bezierCurveTo(470, 345, 485, 300, 470, 265);
-    ctx.bezierCurveTo(462, 245, 440, 245, 438, 262);
-    ctx.stroke();
-    // 车身装饰线
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(150, 290);
-    ctx.bezierCurveTo(220, 305, 340, 305, 450, 290);
-    ctx.stroke();
-    // 滑板（前端卷起）
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(110, 395);
-    ctx.lineTo(470, 395);
-    ctx.bezierCurveTo(530, 395, 545, 345, 515, 330);
-    ctx.bezierCurveTo(495, 322, 488, 345, 505, 350);
-    ctx.stroke();
-    for (const x of [190, 300, 400]) {
-      ctx.beginPath();
-      ctx.moveTo(x, 345);
-      ctx.lineTo(x - 10, 395);
-      ctx.stroke();
+  const R = 2; // 轮廓判定的邻域
+  const isEdge = (m, x, y) =>
+    !m[y * W + x - R] || !m[y * W + x + R] || !m[(y - R) * W + x] || !m[(y + R) * W + x];
+  // 候选点：[x, y, kind, leg]
+  const cand = [];
+  const step = 2;
+  for (let y = R; y < H - R; y += step) {
+    for (let x = R; x < W - R; x += step) {
+      const i = y * W + x;
+      if (stat[i]) {
+        if (isEdge(stat, x, y)) { if (!anyLeg[i]) cand.push([x, y, 0, -1, 1.0]); }
+        else if ((x + y) % 6 === 0) cand.push([x, y, 1, -1, 0.35]);
+      }
+      if (detail[i]) cand.push([x, y, 2, -1, 0.9]);
+      for (let k = 0; k < legMasks.length; k++) {
+        const m = legMasks[k];
+        if (!m[i] || stat[i]) continue;
+        if (isEdge(m, x, y)) cand.push([x, y, 0, k, 1.0]);
+        else if ((x + y) % 6 === 0) cand.push([x, y, 1, k, 0.35]);
+      }
     }
-    // 礼物袋
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.ellipse(185, 220, 52, 62, -0.25, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(165, 160); ctx.lineTo(150, 135); ctx.moveTo(172, 160); ctx.lineTo(190, 132);
-    ctx.stroke();
-    // 圣诞老人：身体
-    ctx.beginPath();
-    ctx.ellipse(320, 245, 58, 62, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    // 头
-    ctx.beginPath();
-    ctx.arc(338, 160, 30, 0, Math.PI * 2);
-    ctx.stroke();
-    // 帽子
-    ctx.beginPath();
-    ctx.moveTo(308, 145);
-    ctx.bezierCurveTo(320, 95, 370, 80, 405, 112);
-    ctx.lineTo(366, 140);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(410, 115, 11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 9;
-    ctx.beginPath();
-    ctx.moveTo(305, 142); ctx.lineTo(372, 140);
-    ctx.stroke();
-    // 胡子
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(322, 175);
-    ctx.bezierCurveTo(320, 220, 360, 225, 368, 172);
-    ctx.stroke();
-    // 手臂拉缰绳
-    ctx.beginPath();
-    ctx.moveTo(355, 225);
-    ctx.bezierCurveTo(390, 230, 410, 215, 430, 205);
-    ctx.stroke();
-    // 腰带
-    ctx.beginPath();
-    ctx.moveTo(266, 255); ctx.lineTo(376, 255);
-    ctx.stroke();
-
-    // 三只驯鹿
-    const deer = [
-      [700, 250, 0.95],
-      [960, 205, 1.0],
-      [1225, 160, 1.05],
-    ];
-    deer.forEach(([x, y, s]) => drawReindeer(ctx, x, y, s));
-    // 缰绳：从圣诞老人的手到每只驯鹿脖子
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(430, 205);
-    ctx.bezierCurveTo(540, 230, 620, 230, deer[0][0] + 58, deer[0][1] - 28);
-    ctx.moveTo(deer[0][0] + 58, deer[0][1] - 28);
-    ctx.bezierCurveTo(800, 205, 880, 185, deer[1][0] + 58, deer[1][1] - 28);
-    ctx.moveTo(deer[1][0] + 58, deer[1][1] - 28);
-    ctx.bezierCurveTo(1060, 160, 1140, 140, deer[2][0] + 60, deer[2][1] - 30);
-    ctx.stroke();
-  }, { width: 15, depth: 0.25, step: 2 });
-}
-
-function drawReindeer(ctx, x, y, s) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(s, s);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = 6;
-  // 身体
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 70, 30, -0.12, 0, Math.PI * 2);
-  ctx.stroke();
-  // 脖子
-  ctx.beginPath();
-  ctx.moveTo(48, -18);
-  ctx.bezierCurveTo(62, -40, 70, -60, 78, -78);
-  ctx.moveTo(66, 4);
-  ctx.bezierCurveTo(80, -20, 92, -45, 100, -66);
-  ctx.stroke();
-  // 头
-  ctx.beginPath();
-  ctx.ellipse(100, -86, 22, 14, 0.35, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(124, -76, 5, 0, Math.PI * 2);
-  ctx.fill();
-  // 耳朵
-  ctx.beginPath();
-  ctx.moveTo(86, -96); ctx.lineTo(70, -104);
-  ctx.stroke();
-  // 鹿角
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(92, -98);
-  ctx.bezierCurveTo(86, -130, 70, -150, 54, -160);
-  ctx.moveTo(84, -126); ctx.lineTo(62, -128);
-  ctx.moveTo(74, -144); ctx.lineTo(72, -166);
-  ctx.moveTo(100, -100);
-  ctx.bezierCurveTo(104, -130, 112, -148, 126, -162);
-  ctx.moveTo(106, -130); ctx.lineTo(124, -134);
-  ctx.moveTo(114, -148); ctx.lineTo(112, -170);
-  ctx.stroke();
-  // 腿：飞奔姿态
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  // 前腿向前伸
-  ctx.moveTo(40, 22); ctx.lineTo(78, 46); ctx.lineTo(108, 40);
-  ctx.moveTo(28, 26); ctx.lineTo(56, 58); ctx.lineTo(84, 60);
-  // 后腿向后蹬
-  ctx.moveTo(-42, 20); ctx.lineTo(-80, 40); ctx.lineTo(-116, 52);
-  ctx.moveTo(-52, 16); ctx.lineTo(-96, 24); ctx.lineTo(-128, 28);
-  ctx.stroke();
-  // 尾巴
-  ctx.beginPath();
-  ctx.moveTo(-68, -10); ctx.lineTo(-84, -22);
-  ctx.stroke();
-  ctx.restore();
+  }
+  // 按权重抽样（累积分布 + 二分）
+  const cum = new Float64Array(cand.length);
+  let tot = 0;
+  for (let k = 0; k < cand.length; k++) { tot += cand[k][4]; cum[k] = tot; }
+  const scale = 19 / 1500, cx = W / 2, cy = H / 2 - 20;
+  const out = {
+    pos: new Float32Array(N * 3),
+    kind: new Uint8Array(N),
+    leg: new Int8Array(N),
+    deer: new Int8Array(N),
+    legs: parts.map((p) => ({
+      x: (p.pivot[0] - cx) * scale,
+      y: -(p.pivot[1] - cy) * scale,
+      deer: p.deer,
+      back: p.back,
+      off: p.off,
+    })),
+  };
+  const deerX = DEER.map(([x]) => x);
+  for (let n = 0; n < N; n++) {
+    const r = Math.random() * tot;
+    let lo = 0, hi = cand.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < r) lo = mid + 1; else hi = mid; }
+    const [x, y, kind, leg] = cand[lo];
+    const jx = x + (Math.random() - 0.5) * step, jy = y + (Math.random() - 0.5) * step;
+    out.pos[n * 3] = (jx - cx) * scale;
+    out.pos[n * 3 + 1] = -(jy - cy) * scale;
+    out.pos[n * 3 + 2] = (Math.random() - 0.5) * (kind === 1 ? 0.5 : 0.2);
+    out.kind[n] = kind;
+    out.leg[n] = leg;
+    // 属于哪只驯鹿：腿直接知道；其余按横坐标就近（雪橇部分为 -1）
+    if (leg >= 0) out.deer[n] = parts[leg].deer;
+    else if (x < 640) out.deer[n] = -1;
+    else {
+      let best = 0;
+      for (let d = 1; d < deerX.length; d++) if (Math.abs(x - deerX[d]) < Math.abs(x - deerX[best])) best = d;
+      out.deer[n] = best;
+    }
+  }
+  return out;
 }
 
 // ---------- 圣诞树（含粉色爱心、礼物盒、地面光环）----------
@@ -356,8 +288,8 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
 
   // 螺旋灯带：两条交错
   for (let k = 0; k < nGarland; k++) {
-    const u = Math.random();
-    const h = Math.pow(u, 1.25);
+    // 按周长分配：越往上圈越小，粒子也越少，避免树尖过亮
+    const h = 1 - Math.sqrt(1 - Math.random() * 0.97);
     const r = radiusAt(h) * rand(0.97, 1.08) + 0.05;
     const a = h * 7.5 * Math.PI * 2 + (k % 2) * Math.PI + rand(-0.06, 0.06);
     put(Math.cos(a) * r, h * H + 0.3 + rand(-0.06, 0.06), Math.sin(a) * r,
@@ -381,19 +313,39 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
     const cx = Math.cos(a) * r, cy = h * H + 0.3, cz = Math.sin(a) * r;
     put(cx + rand(-0.08, 0.08), cy + rand(-0.08, 0.08), cz + rand(-0.08, 0.08), c, Math.min(1, h + 0.05), 0.02);
   }
-  // 树顶粉色 3D 爱心（单独记录范围，方便让它自己慢慢摆动，而不是跟着树转成侧面）
-  const heartTop = H + 1.25;
+  // 树顶粉色 3D 爱心：用经典心形曲线做轮廓，向两面鼓起成饱满的立体心
+  // （单独记录范围，方便让它自己慢慢摆动，而不是跟着树转成侧面）
+  const k = 1.3 / 17; // 心形曲线大约 32 x 29，缩放到宽约 2.4
+  const heartY = H + 0.35 + 17 * k;
   s.heartStart = i;
-  s.heartCenter = [offset[0], heartTop * scale + offset[1], offset[2]];
-  let guard = 0;
-  for (let k = 0; k < nHeart && guard < 1e6; guard++) {
-    const x = rand(-1.3, 1.3), y = rand(-1.3, 1.3), z = rand(-1.3, 1.3);
-    // 经典 3D 心形隐式曲面，z 朝上
-    const f = Math.pow(x * x + 2.25 * y * y + z * z - 1, 3) - x * x * z * z * z - 0.1125 * y * y * z * z * z;
-    if (f <= 0 && f > -0.06) {
-      put(x * 0.95, heartTop + z * 0.95, y * 0.95, Math.random() < 0.8 ? PALETTE.rose : PALETTE.softPink, 1.0, 0.05);
-      k++;
+  s.heartCenter = [offset[0], heartY * scale + offset[1], offset[2]];
+  const thick = 0.5;
+  for (let n = 0; n < nHeart; n++) {
+    const t = Math.random() * Math.PI * 2;
+    const cx = 16 * Math.pow(Math.sin(t), 3);
+    const cy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    const r = Math.random();
+    let sc, z, col, jit;
+    if (r < 0.34) {
+      // 轮廓：最亮的一圈
+      sc = 1 + (Math.random() - 0.5) * 0.03;
+      z = (Math.random() - 0.5) * thick * 0.5;
+      col = Math.random() < 0.5 ? PALETTE.softPink : PALETTE.white;
+      jit = 0.02;
+    } else if (r < 0.88) {
+      // 前后两个鼓起的面
+      sc = Math.sqrt(Math.random()) * 0.98;
+      z = Math.sign(Math.random() - 0.5) * thick * Math.pow(1 - sc * sc, 0.6);
+      col = Math.random() < 0.75 ? PALETTE.rose : PALETTE.pink;
+      jit = 0.04;
+    } else {
+      // 内部的柔光
+      sc = Math.random() * 0.7;
+      z = (Math.random() - 0.5) * thick;
+      col = PALETTE.rose;
+      jit = 0.05;
     }
+    put(cx * sc * k, heartY + cy * sc * k, z, col, 1.0, jit);
   }
   s.heartEnd = i;
   // 礼物盒

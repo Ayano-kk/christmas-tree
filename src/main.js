@@ -6,7 +6,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 import config from '../content/config.json';
 import { ParticleSystem } from './particles.js';
-import { starDust, titleText, sleighLocal, christmasTree, blessingText, PALETTE } from './shapes.js';
+import { starDust, titleText, sampleSleigh, christmasTree, blessingText, PALETTE } from './shapes.js';
 import { backgroundStars, Snow, ShootingStars, Fireworks, Ripples } from './effects.js';
 import { Photos } from './photos.js';
 import { Music } from './music.js';
@@ -63,7 +63,7 @@ const cam = { yaw: 0, yawVel: 0, pitch: 0.1, dist: 24, goalDist: 24 };
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.85, 0.45, 0.18);
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.72, 0.42, 0.2);
 // 照片单独渲染，不参与辉光，否则会被泛光糊成白块
 const photoScene = new THREE.Scene();
 composer.addPass(bloom);
@@ -97,7 +97,7 @@ const music = new Music(musicUrl);
 const shapes = {};
 // 每一幕只用一部分粒子组成主体，其余粒子作为周围漂浮的星尘，避免主体过曝
 const N_TITLE = Math.floor(N * 0.3);
-const N_SLEIGH = Math.floor(N * 0.36);
+const N_SLEIGH = Math.floor(N * 0.44);
 const N_TRAIL = Math.floor(N * 0.1);
 const N_TREE = Math.floor(N * 0.62);
 const N_TREE6 = Math.floor(N * 0.46);
@@ -113,7 +113,7 @@ async function buildShapes() {
   shapes.dim = starDust(N);
   for (let i = 0; i < shapes.dim.col.length; i++) shapes.dim.col[i] *= 0.45;
   shapes.title = titleText(N_TITLE, TITLE, { center: [0, 6.2, 0], width: 21 });
-  shapes.sleigh = { pos: sleighLocal(N_SLEIGH) };
+  shapes.sleigh = sampleSleigh(N_SLEIGH);
   shapes.tree = christmasTree(N_TREE);
   shapes.treeLeft = christmasTree(N_TREE6, { offset: [-6.3, 0.2, 0], scale: 0.84 });
   shapes.blessing = blessingText(N_BLESS, NAME, BLESSING, { center: [6.2, 6.6, 0], width: 11.5 });
@@ -122,7 +122,7 @@ async function buildShapes() {
 // ---------- 导演：七幕 ----------
 const HINTS = {
   0: '',
-  1: '张开手掌散开星尘 · 握拳或单击，变出雪橇',
+  1: '张开手掌或握拳（也可以单击），变出雪橇',
   2: '打响指（或单击）让雪橇化作流星',
   3: '',
   4: '捏合手指或双击，展开照片',
@@ -185,14 +185,19 @@ function enter(n) {
     case 2: {
       // 先炸散成旋涡，再聚成雪橇
       ps.swirl = 1.6;
+      ps.stiffMul = 2.4; // 跟得更紧，奔跑动作才清晰
       S.explode = 1;
       S.sleighAnchor.set(-22, 8, 0);
       // 颜色：雪橇本体粉白，尾迹淡金
-      const nShape = N_SLEIGH;
       ps.setTargets(shapes.dim, { from: N_SLEIGH + N_TRAIL });
+      const kind = shapes.sleigh.kind;
       for (let i = 0; i < N_SLEIGH + N_TRAIL; i++) {
-        const c = i < nShape ? (Math.random() < 0.6 ? PALETTE.softPink : PALETTE.white) : (Math.random() < 0.5 ? PALETTE.gold : PALETTE.pink);
-        ps.targetCol[i * 3] = c[0]; ps.targetCol[i * 3 + 1] = c[1]; ps.targetCol[i * 3 + 2] = c[2];
+        let c, b = 1;
+        if (i >= N_SLEIGH) { c = Math.random() < 0.5 ? PALETTE.gold : PALETTE.pink; b = 0.7; }
+        else if (kind[i] === 0) c = Math.random() < 0.6 ? PALETTE.softPink : PALETTE.white; // 轮廓
+        else if (kind[i] === 2) c = Math.random() < 0.5 ? PALETTE.gold : PALETTE.white; // 细节
+        else { c = PALETTE.pink; b = 0.5; } // 填充
+        ps.targetCol[i * 3] = c[0] * b; ps.targetCol[i * 3 + 1] = c[1] * b; ps.targetCol[i * 3 + 2] = c[2] * b;
         ps.spin[i] = 0;
       }
       break;
@@ -287,15 +292,16 @@ function snap(origin) {
 function sleighPath(t, out) {
   if (t < 4.5) {
     const e = 1 - Math.pow(1 - t / 4.5, 3);
-    out.set(-22 + e * 23.5, 8.4 - e * 1.4 + Math.sin(t * 1.6) * 0.4, 0);
+    out.set(-24 + e * 24.5, 8.4 - e * 1.4 + Math.sin(t * 1.6) * 0.4, 0);
   } else {
     const u = t - 4.5;
-    out.set(1.5 + Math.sin(u * 0.45) * 2.6, 7 + Math.sin(u * 0.9) * 0.7, Math.sin(u * 0.3) * 1.5);
+    out.set(0.5 + Math.sin(u * 0.45) * 2.2, 7 + Math.sin(u * 0.9) * 0.6, Math.sin(u * 0.3) * 1.2);
   }
   return out;
 }
 
 const vA = new THREE.Vector3(), vB = new THREE.Vector3();
+const DEER_CX = [-0.63, 3.3, 7.2]; // 三只驯鹿在雪橇局部坐标里的大致中心
 
 // 树顶爱心：不跟树一起转，而是自己左右慢慢摆动，始终能看出心形
 function freeHeart(shape, from) {
@@ -331,9 +337,34 @@ function updateScene(dt, time) {
     const a = S.sleighAnchor;
     const tilt = Math.sin(t * 1.6) * 0.05;
     const ct = Math.cos(tilt), st = Math.sin(tilt);
-    const L = shapes.sleigh.pos;
+    const sl = shapes.sleigh;
+    const L = sl.pos;
+    // 奔跑：每条腿绕腿根摆动，前后腿反相；每只驯鹿身体随步伐起伏
+    const w = 7.5;
+    const legRot = sl.legs.map((g) => {
+      const ph = w * t + g.deer * 0.9 + g.off + (g.back ? Math.PI : 0);
+      const ang = (g.back ? 0.32 : 0.42) * Math.sin(ph);
+      return [Math.cos(ang), Math.sin(ang)];
+    });
+    const deerBob = [0, 1, 2].map((d) => [0.1 * Math.sin(w * t * 2 + d * 1.8), 0.035 * Math.sin(w * t + d * 0.9)]);
+    // 雪橇本身轻轻上下晃
+    const sleighBob = 0.08 * Math.sin(t * 2.2);
     for (let i = 0; i < nShape; i++) {
-      const lx = L[i * 3], ly = L[i * 3 + 1];
+      let lx = L[i * 3], ly = L[i * 3 + 1];
+      const lg = sl.leg[i];
+      if (lg >= 0) {
+        const g = sl.legs[lg];
+        const [c, sn] = legRot[lg];
+        const dx = lx - g.x, dy = ly - g.y;
+        lx = g.x + dx * c - dy * sn;
+        ly = g.y + dx * sn + dy * c;
+      }
+      const d = sl.deer[i];
+      if (d >= 0) {
+        // 身体起伏 + 绕自身轻微俯仰
+        const [bob, pitch] = deerBob[d];
+        ly += bob + (lx - DEER_CX[d]) * pitch * 0.3;
+      } else ly += sleighBob;
       T[i * 3] = a.x + lx * ct - ly * st;
       T[i * 3 + 1] = a.y + lx * st + ly * ct;
       T[i * 3 + 2] = a.z + L[i * 3 + 2];
@@ -343,7 +374,7 @@ function updateScene(dt, time) {
       const ph = (R[i * 4] + t * 0.35) % 1;
       sleighPath(Math.max(0, t - ph * 1.2), vA);
       const spread = 0.2 + ph * 2.2;
-      T[i * 3] = vA.x - 7.0 - ph * 5 + (R[i * 4 + 1] - 0.5) * spread;
+      T[i * 3] = vA.x - 9.0 - ph * 5 + (R[i * 4 + 1] - 0.5) * spread;
       T[i * 3 + 1] = vA.y - 0.9 - ph * 0.8 + Math.sin(ph * 9 + R[i * 4 + 2] * 6) * 0.35 * ph + (R[i * 4 + 2] - 0.5) * spread;
       T[i * 3 + 2] = vA.z + (R[i * 4 + 3] - 0.5) * spread;
     }
@@ -366,8 +397,8 @@ function updateScene(dt, time) {
       if (q >= 1) {
         // 落地后向四周溅开成一圈
         const a2 = R[i * 4 + 1] * Math.PI * 2;
-        const r2 = 0.3 + R[i * 4 + 2] * 3;
-        x = Math.cos(a2) * r2; y = 0.15 + R[i * 4 + 3] * 0.3; z = Math.sin(a2) * r2;
+        const r2 = 1.2 + R[i * 4 + 2] * 5;
+        x = Math.cos(a2) * r2; y = 0.15 + R[i * 4 + 3] * 0.5; z = Math.sin(a2) * r2;
       }
       T[i * 3] = x; T[i * 3 + 1] = y; T[i * 3 + 2] = z;
     }
@@ -384,15 +415,17 @@ function updateScene(dt, time) {
   if (S.scene === 4) {
     S.growth = Math.min(1.02, S.growth + dt / 7);
     const g = S.growth;
-    const P = shapes.tree.pos, E = shapes.tree.extra;
+    const P = shapes.tree.pos, E = shapes.tree.extra, C = shapes.tree.col, TC = ps.targetCol;
     for (let i = 0; i < N_TREE; i++) {
       if (E[i] <= g) {
         T[i * 3] = P[i * 3]; T[i * 3 + 1] = P[i * 3 + 1]; T[i * 3 + 2] = P[i * 3 + 2];
+        TC[i * 3] = C[i * 3]; TC[i * 3 + 1] = C[i * 3 + 1]; TC[i * 3 + 2] = C[i * 3 + 2];
       } else {
-        // 还没长上去的粒子在地面打旋
-        const a = R[i * 4 + 1] * Math.PI * 2 + time * (1 + R[i * 4] * 1.5);
-        const r = 0.6 + R[i * 4 + 2] * 2.6;
-        T[i * 3] = Math.cos(a) * r; T[i * 3 + 1] = 0.25 + R[i * 4 + 3] * 0.5 + g * 1.5; T[i * 3 + 2] = Math.sin(a) * r;
+        // 还没长上去的粒子在地面宽宽地打旋，颜色调暗，避免挤成一团刺眼的白光
+        const a = R[i * 4 + 1] * Math.PI * 2 + time * (0.5 + R[i * 4] * 0.8);
+        const r = 2 + R[i * 4 + 2] * 6;
+        T[i * 3] = Math.cos(a) * r; T[i * 3 + 1] = 0.2 + R[i * 4 + 3] * 0.8; T[i * 3 + 2] = Math.sin(a) * r;
+        TC[i * 3] = C[i * 3] * 0.3; TC[i * 3 + 1] = C[i * 3 + 1] * 0.3; TC[i * 3 + 2] = C[i * 3 + 2] * 0.3;
       }
     }
   }
@@ -516,11 +549,17 @@ const gestures = new Gestures({
   video: document.getElementById('cam'),
   overlay: document.getElementById('cam-overlay'),
   status: document.getElementById('cam-status'),
+  // 手势是“触发”：识别到的那一刻就进入下一幕，转场动画会自己播完，不需要一直保持
   onEvent: (type) => {
+    if (S.auto || S.t < 1.2) return; // 刚进入新的一幕时忽略，避免一个手势连跳两幕
     const sp = handScreen();
-    if (type === 'fist' && S.scene === 1) next();
+    if ((type === 'fist' || type === 'palm') && S.scene === 1) next();
     if (type === 'snap' && S.scene === 2) snap(sp);
     if (type === 'pinch' && (S.scene === 4 || S.scene === 5)) next();
+    if (type === 'palm' && S.scene === 6) {
+      vB.set(-8 + Math.random() * 16, 11 + Math.random() * 4, -6);
+      fireworks.burst(vB);
+    }
   },
 });
 const handCursor = document.getElementById('hand-cursor');
@@ -548,7 +587,8 @@ async function toggleCamera(force) {
 }
 function toggleAuto() {
   S.auto = !S.auto;
-  btnAuto.textContent = S.auto ? '自动' : '手动';
+  btnAuto.textContent = S.auto ? '自动播放' : '手势模式';
+  setHint(S.auto ? '' : HINTS[S.scene]);
 }
 function toggleMute() {
   music.setMuted(!music.muted);
@@ -563,7 +603,7 @@ btnAuto.onclick = toggleAuto;
 btnMute.onclick = toggleMute;
 document.getElementById('btn-full').onclick = toggleFull;
 document.getElementById('btn-replay').onclick = restart;
-btnAuto.textContent = S.auto ? '自动' : '手动';
+btnAuto.textContent = S.auto ? '自动播放' : '手势模式';
 btnCam.classList.add('off');
 
 // ---------- 开始 ----------
@@ -604,12 +644,12 @@ function loop() {
 
   // 散开：张开手掌 / 长按鼠标 / 按住 Shift
   const canScatter = S.scene !== 0 && S.scene !== 3;
-  const wantScatter = canScatter && ((hand.present && hand.palm) || input.holdScatter || input.shift);
+  const wantScatter = canScatter && (input.holdScatter || input.shift);
   const goal = wantScatter ? 1 : 0;
   if (S.scene !== 2 || !S.explode) ps.scatter += (goal - ps.scatter) * Math.min(1, dt * (goal ? 2.2 : 1.6));
 
   // 视角
-  if (hand.present && !hand.palm) {
+  if (hand.present) {
     const dx = hand.x - 0.5;
     if (Math.abs(dx) > 0.18) cam.yawVel += -(dx - Math.sign(dx) * 0.18) * dt * 1.2;
   }
@@ -636,7 +676,7 @@ function loop() {
   if (hand.present) {
     screenToWorld(new THREE.Vector2(hand.x * 2 - 1, -(hand.y * 2 - 1)), handWorld);
     ps.hand.copy(handWorld);
-    ps.handStrength = hand.palm ? 0 : 1;
+    ps.handStrength = 1;
     handCursor.style.opacity = 1;
     handCursor.style.left = hand.x * window.innerWidth + 'px';
     handCursor.style.top = hand.y * window.innerHeight + 'px';

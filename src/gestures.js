@@ -1,5 +1,6 @@
 // 摄像头手势识别：MediaPipe HandLandmarker 给出手上 21 个关键点，这里只判断几种简单手势。
-// 事件：fist（握拳）、pinch（拇指碰食指）、snap（打响指：拇指和中指捏住后快速弹开）
+// 事件：palm（张开手掌）、fist（握拳）、pinch（拇指碰食指）、snap（打响指：拇指和中指捏住后快速弹开）
+// 事件在识别到的那一刻触发一次，不需要一直保持手势
 // 连续状态：palm（张开手掌）、point（只伸食指）、x/y（手在画面中的位置，已做镜像，0~1）
 
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
@@ -123,12 +124,13 @@ export class Gestures {
       this.hold[key] = raw ? this.hold[key] + 1 : 0;
       return this.hold[key] >= frames;
     };
-    const palm = stable('palm', rawPalm);
-    const fist = stable('fist', rawFist);
+    const palm = stable('palm', rawPalm, 2);
+    const fist = stable('fist', rawFist, 2);
     const pinch = stable('pinch', rawPinch, 2);
     const point = stable('point', rawPoint, 3);
 
     if (fist && !s.fist) this.onEvent('fist');
+    if (palm && !s.palm) this.onEvent('palm');
     if (pinch && !s.pinch) this.onEvent('pinch');
 
     // 打响指：拇指和中指先捏住（至少 2 帧），然后 0.4 秒内快速分开
