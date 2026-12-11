@@ -15,6 +15,7 @@ import { Music } from './music.js';
 import { Gestures } from './gestures.js';
 
 const BASE = import.meta.env.BASE_URL;
+const DEBUG_SNAP = new URLSearchParams(location.search).has("snap");
 
 // ---------- 内容：照片、音乐 ----------
 const photoModules = import.meta.glob('../content/photos/*.{jpg,jpeg,png,webp,JPG,JPEG,PNG,WEBP}', {
@@ -139,7 +140,7 @@ const HINTS = {
   1: '张开手掌或握拳（也可以单击），变出雪橇',
   2: '打响指（或单击）让雪橇化作流星',
   3: '',
-  4: '捏合手指或双击，展开照片',
+  4: '圣诞树长好后照片会自动展开（捏合手指或单击可提前）',
   5: '握拳移到照片上、张开手掌放大，再握拳关闭（也可单击）· 捏合或双击送上祝福',
   6: '按 R 或点击“再看一遍”从头开始',
 };
@@ -200,7 +201,7 @@ function enter(n) {
     case 2: {
       // 先炸散成旋涡，再聚成雪橇
       ps.swirl = 1.6;
-      ps.stiffMul = 2.4; // 跟得更紧，奔跑动作才清晰
+      ps.stiffMul = 3.2; // 跟得更紧，奔跑动作才清晰
       S.explode = 1;
       S.sleighAnchor.set(-22, 8, 0);
       // 颜色：雪橇队用模型自带的配色，尾迹淡金
@@ -418,6 +419,8 @@ function updateScene(dt, time) {
 
   if (S.scene === 4) {
     S.growth = Math.min(1.02, S.growth + dt / 7);
+    // 树长好、爱心亮起后稍等一会儿，照片自动展开
+    if (S.growth >= 1 && t > 9.5 && !S.auto) enter(5);
     const g = S.growth;
     const P = shapes.tree.pos, E = shapes.tree.extra, C = shapes.tree.col, TC = ps.targetCol;
     for (let i = 0; i < N_TREE; i++) {
@@ -488,7 +491,8 @@ window.addEventListener('pointerup', (e) => {
   if (wasClick && e.target === canvas) onClick(e.clientX, e.clientY);
 });
 canvas.addEventListener('dblclick', (e) => {
-  if (S.scene === 5 && pickPhoto(e.clientX, e.clientY) < 0) enter(6);
+  // 双击的第一下单击可能刚把第 4 幕切到第 5 幕，这时不能再跳到第 6 幕，否则照片一闪而过
+  if (S.scene === 5 && S.t > 1 && pickPhoto(e.clientX, e.clientY) < 0) enter(6);
 });
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -721,6 +725,7 @@ function loop() {
   const pulse = music.update(dt);
   ps.material.uniforms.uPulse.value = pulse;
   ps.update(dt, time);
+  if (DEBUG_SNAP && S.scene === 2) ps.pos.set(ps.targets.subarray(0, NT * 3));
   stars.material.uniforms.uTime.value = time;
   snow.update(dt, time);
   shooting.update(dt, time);

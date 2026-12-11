@@ -175,7 +175,8 @@ function wrap(ctx, text, maxW) {
 export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
   const s = alloc(N);
   const H = 11, R = 4.1;
-  const nBranch = Math.floor(N * 0.56);
+  const nBranch = Math.floor(N * 0.55);
+  const nInner = Math.floor(N * 0.07);
   const nRibbon = Math.floor(N * 0.08);
   const nBeads = Math.floor(N * 0.05);
   const nOrn = Math.floor(N * 0.07);
@@ -202,18 +203,21 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
 
   // 1) 层层下垂的枝条：按黄金角排布，每根枝条像一片羽状的冷杉枝，枝尖微微上翘
   const GOLD = Math.PI * (3 - Math.sqrt(5));
-  const nBr = 150;
+  const nBr = 180;
   const branches = [];
   for (let k = 0; k < nBr; k++) {
-    const h = 0.04 + 0.9 * Math.pow(k / nBr, 0.85);
+    // 下半部分枝条更多更密，底部不空
+    const h = 0.012 + 0.9 * Math.pow(k / nBr, 1.25);
     const tier = Math.sin(h * 7 * Math.PI * 2) * 0.5 + 0.5; // 隐约分出几层
     const L = radiusAt(h) * (0.86 + 0.16 * tier) * rand(0.94, 1.04);
-    branches.push({ h, a: k * GOLD * 3 + rand(-0.1, 0.1), L, y0: h * H + 0.35 });
+    // 最下面几层枝条更长、垂得更低，像裙摆一样一直扫到地面
+    const skirt = Math.max(0, 1 - h / 0.18);
+    branches.push({ h, a: k * GOLD * 3 + rand(-0.1, 0.1), L: L * (1 + skirt * 0.12), y0: h * H + 0.35, droop: 1 + skirt * 1.6 });
   }
   const wsum = branches.reduce((t, b) => t + b.L + 0.2, 0);
   const branchPoint = (b, t, out) => {
     const r = b.L * t;
-    const y = b.y0 - b.L * (0.24 * t - 0.15 * t * t); // 先下垂、再轻轻上翘
+    const y = Math.max(0.05, b.y0 - b.L * (0.24 * t - 0.15 * t * t) * b.droop); // 先下垂、再轻轻上翘
     out[0] = Math.cos(b.a) * r; out[1] = y; out[2] = Math.sin(b.a) * r;
     return out;
   };
@@ -236,6 +240,13 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
       const c = tint(b.h, t);
       put(x, y, z, c, b.h, 0.04, 0.45 + 0.4 * t);
     }
+  }
+  // 1b) 树冠内部的柔光：让枝条之间不空洞，越靠下越多
+  for (let k = 0; k < nInner; k++) {
+    const h = Math.pow(Math.random(), 1.6) * 0.85;
+    const r = radiusAt(h) * Math.sqrt(Math.random()) * 0.92;
+    const a = Math.random() * Math.PI * 2;
+    put(Math.cos(a) * r, h * H + 0.2 + rand(-0.2, 0.2), Math.sin(a) * r, tint(h, 0.2), h, 0.05, 0.28);
   }
   // 2) 一条细丝带：均匀绕树 5 圈，按弧长分配粒子，树尖不会更密更亮
   const turns = 5.2;
@@ -318,8 +329,9 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
   while (i < N) {
     const r0 = Math.random();
     let r, b, c;
-    if (r0 < 0.3) { r = 5.0 + rand(-0.06, 0.06); b = 0.55; c = PALETTE.softPink; }
-    else if (r0 < 0.5) { r = 6.6 + rand(-0.05, 0.05); b = 0.4; c = PALETTE.lilac; }
+    if (r0 < 0.22) { r = 5.0 + rand(-0.06, 0.06); b = 0.55; c = PALETTE.softPink; }
+    else if (r0 < 0.36) { r = 6.6 + rand(-0.05, 0.05); b = 0.4; c = PALETTE.lilac; }
+    else if (r0 < 0.6) { r = R * 1.05 * Math.sqrt(Math.random()); b = 0.3; c = Math.random() < 0.6 ? PALETTE.rose : PALETTE.softPink; } // 树下的光晕“树裙”
     else { r = 1.5 + Math.sqrt(Math.random()) * 7; b = 0.22; c = Math.random() < 0.5 ? PALETTE.white : PALETTE.lilac; }
     const a = Math.random() * Math.PI * 2;
     put(Math.cos(a) * r, 0.02 + rand(0, 0.04), Math.sin(a) * r, c, 0.0, 0.04, b);

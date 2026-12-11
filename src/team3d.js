@@ -9,6 +9,11 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { PALETTE } from './shapes.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
+const LEG_LONG = 1.5, LEG_THIN = 0.66; // 腿：拉长、变细
+// 躯干、脖子收窄：每根骨骼在 [前后, 上下, 左右] 三个方向上往骨骼收多少
+const SLIM_BONES = ['Back', 'Torso', 'Torso2', 'Torso3', 'Neck1', 'Neck2', 'Neck3'];
+const SLIM_F = [[0, 0.34, 0.4], [0, 0.36, 0.4], [0, 0.36, 0.4], [0, 0.3, 0.38], [0.3, 0.12, 0.36], [0.3, 0.1, 0.34], [0.22, 0.08, 0.3]];
+const NECK_LIFT = 0.32; // 脖子抬高，昂首的姿态更轻盈 // 躯干：收窄
 const mix = (c, b = 1, j = 0.05) => [
   Math.min(1, c[0] * b + rand(-j, j)),
   Math.min(1, c[1] * b + rand(-j, j)),
@@ -171,9 +176,9 @@ export async function buildTeam(count, modelUrl) {
   // 三只驯鹿：前后错开，越往前越高，左右略微交错
   const holder = new THREE.Group();
   const layout = [
-    { x: -0.6, y: -1.05, z: 0.15, t: 0.0 },
-    { x: 3.2, y: -0.7, z: -0.25, t: 0.17 },
-    { x: 7.0, y: -0.35, z: 0.2, t: 0.31 },
+    { x: -0.6, y: -1.7, z: 0.15, t: 0.0 },
+    { x: 3.2, y: -1.35, z: -0.25, t: 0.17 },
+    { x: 7.0, y: -1.0, z: 0.2, t: 0.31 },
   ];
   const deer = layout.map((L) => {
     const root = SkeletonUtils.clone(gltf.scene);
@@ -188,7 +193,31 @@ export async function buildTeam(count, modelUrl) {
     meshes.sort((a, b) => a.name.localeCompare(b.name));
     let neck = null;
     root.traverse((o) => { if (!neck && o.isBone && /neck/i.test(o.name)) neck = o; });
-    return { root, mixer, meshes, neck, offset: L.t, cache: meshes.map((m) => new Float32Array(m.geometry.attributes.position.count * 3)) };
+    // 体态修饰：模型原本偏壮、腿短，像牛。用骨骼缩放把腿拉长变细、脖子拉长，
+    // 再按蒙皮权重把躯干往脊柱收窄，整体更像纤细灵活的鹿
+    const bone = (n) => root.getObjectByName(n);
+    const legTops = ['FrontUpperLegL', 'FrontUpperLegR', 'BackLegL', 'BackLegR'].map(bone).filter(Boolean);
+    const neck1 = bone('Neck1');
+    const head = bone('Head');
+    const torsoBones = SLIM_BONES.map(bone);
+    const torsoW = meshes.map((m) => {
+      if (!m.isSkinnedMesh) return null;
+      const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight;
+      const bones = m.skeleton.bones;
+      const n = si.count;
+      // 每个顶点在 4 根躯干骨上的权重
+      const NB = SLIM_BONES.length;
+      const w = new Float32Array(n * NB);
+      for (let i = 0; i < n; i++) {
+        for (let k = 0; k < 4; k++) {
+          const b = bones[si.getComponent(i, k)];
+          const t = torsoBones.indexOf(b);
+          if (t >= 0) w[i * NB + t] += sw.getComponent(i, k);
+        }
+      }
+      return w;
+    });
+    return { root, mixer, meshes, neck, legTops, neck1, head, torsoBones, torsoW, torsoPos: torsoBones.map(() => new THREE.Vector3()), offset: L.t, cache: meshes.map((m) => new Float32Array(m.geometry.attributes.position.count * 3)) };
   });
   holder.updateMatrixWorld(true);
   const pattern = deerPattern(deer[0].meshes, DEER_N);
@@ -220,15 +249,37 @@ export async function buildTeam(count, modelUrl) {
 
   function update(t) {
     // 1) 驯鹿动画 → 蒙皮后的顶点位置
-    deer.forEach((d) => d.mixer.setTime(t * 0.75 + d.offset));
+    deer.forEach((d) => {
+      d.mixer.setTime(t * 0.75 + d.offset);
+      for (const b of d.legTops) b.scale.set(LEG_THIN, LEG_LONG, LEG_THIN);
+      if (d.neck1) { d.neck1.scale.set(0.8, 1.22, 0.84); d.neck1.rotateX(NECK_LIFT); }
+      if (d.head) { d.head.scale.set(1.02, 0.95, 1.0); d.head.rotateX(-NECK_LIFT * 0.8); }
+    });
     holder.updateMatrixWorld(true);
     deer.forEach((d, di) => {
+      d.torsoBones.forEach((b, k) => b.getWorldPosition(d.torsoPos[k]));
+      const TP = d.torsoPos;
       d.meshes.forEach((mesh, mi) => {
         const c = d.cache[mi];
+        const W = d.torsoW[mi];
+        const NB = SLIM_BONES.length;
         const n = mesh.geometry.attributes.position.count;
         for (let i = 0; i < n; i++) {
           mesh.getVertexPosition(i, v);
           v.applyMatrix4(mesh.matrixWorld);
+          if (W) {
+            // 躯干和脖子上的点朝骨骼收：肚子不那么圆、身子和脖子更窄
+            let dx = 0, dy = 0, dz = 0;
+            for (let k = 0; k < NB; k++) {
+              const w = W[i * NB + k];
+              if (w < 0.001) continue;
+              const f = SLIM_F[k], P = TP[k];
+              dx += (P.x - v.x) * w * f[0];
+              dy += (P.y - v.y) * w * f[1];
+              dz += (P.z - v.z) * w * f[2];
+            }
+            v.x += dx; v.y += dy; v.z += dz;
+          }
           c[i * 3] = v.x; c[i * 3 + 1] = v.y; c[i * 3 + 2] = v.z;
         }
       });
