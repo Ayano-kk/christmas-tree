@@ -9,10 +9,12 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { PALETTE } from './shapes.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
-const LEG_LONG = 1.5, LEG_THIN = 0.66; // 腿：拉长、变细
+const LEG_LONG = 1.5, LEG_THIN = 0.58;
+const BODY_LONG = 1.1, NECK_LONG = 1.25, HEAD_SCALE = 0.86, TAIL_LIFT = 0.6;
+const HORN_SCALE = 1.7, HORN_TILT = 0.45, HORN_W = 1.5; // 腿：拉长、变细
 // 躯干、脖子收窄：每根骨骼在 [前后, 上下, 左右] 三个方向上往骨骼收多少
 const SLIM_BONES = ['Back', 'Torso', 'Torso2', 'Torso3', 'Neck1', 'Neck2', 'Neck3'];
-const SLIM_F = [[0, 0.34, 0.4], [0, 0.36, 0.4], [0, 0.36, 0.4], [0, 0.3, 0.38], [0.3, 0.12, 0.36], [0.3, 0.1, 0.34], [0.22, 0.08, 0.3]];
+const SLIM_F = [[0, 0.46, 0.48], [0, 0.46, 0.46], [0, 0.34, 0.44], [0, 0.3, 0.42], [0.38, 0.16, 0.44], [0.36, 0.14, 0.42], [0.26, 0.1, 0.36]];
 const NECK_LIFT = 0.32; // 脖子抬高，昂首的姿态更轻盈 // 躯干：收窄
 const mix = (c, b = 1, j = 0.05) => [
   Math.min(1, c[0] * b + rand(-j, j)),
@@ -143,7 +145,7 @@ function deerPattern(meshes, count) {
     const idx = g.index ? g.index.array : null;
     const n = idx ? idx.length : pos.count;
     // 鹿角多给一点粒子，轮廓更清楚
-    const w = mesh.name.includes('Horn') ? 1.15 : 1;
+    const w = mesh.name.includes('Horn') ? HORN_W : 1;
     for (let i = 0; i < n; i += 3) {
       const a = idx ? idx[i] : i, b = idx ? idx[i + 1] : i + 1, c = idx ? idx[i + 2] : i + 2;
       A.fromBufferAttribute(pos, a); B.fromBufferAttribute(pos, b); C.fromBufferAttribute(pos, c);
@@ -166,7 +168,10 @@ function deerPattern(meshes, count) {
 }
 
 export async function buildTeam(count, modelUrl) {
-  const gltf = await new GLTFLoader().loadAsync(modelUrl);
+  return buildTeamFrom(await new GLTFLoader().loadAsync(modelUrl), count);
+}
+
+export function buildTeamFrom(gltf, count) {
   const clip = gltf.animations.find((a) => a.name === 'Gallop') || gltf.animations[0];
 
   const DEER_N = Math.floor(count * 0.17);
@@ -198,7 +203,12 @@ export async function buildTeam(count, modelUrl) {
     const bone = (n) => root.getObjectByName(n);
     const legTops = ['FrontUpperLegL', 'FrontUpperLegR', 'BackLegL', 'BackLegR'].map(bone).filter(Boolean);
     const neck1 = bone('Neck1');
+    const neck2 = bone('Neck2');
     const head = bone('Head');
+    const torso = bone('Torso');
+    const tail = bone('Tail1');
+    // 鹿角：参考图里的鹿角高大、向后扬起
+    root.traverse((o) => { if (o.isMesh && o.name.includes('Horn')) { o.scale.multiplyScalar(HORN_SCALE); o.rotateX(HORN_TILT); } });
     const torsoBones = SLIM_BONES.map(bone);
     const torsoW = meshes.map((m) => {
       if (!m.isSkinnedMesh) return null;
@@ -217,7 +227,7 @@ export async function buildTeam(count, modelUrl) {
       }
       return w;
     });
-    return { root, mixer, meshes, neck, legTops, neck1, head, torsoBones, torsoW, torsoPos: torsoBones.map(() => new THREE.Vector3()), offset: L.t, cache: meshes.map((m) => new Float32Array(m.geometry.attributes.position.count * 3)) };
+    return { root, mixer, meshes, neck, legTops, neck1, neck2, head, torso, tail, torsoBones, torsoW, torsoPos: torsoBones.map(() => new THREE.Vector3()), offset: L.t, cache: meshes.map((m) => new Float32Array(m.geometry.attributes.position.count * 3)) };
   });
   holder.updateMatrixWorld(true);
   const pattern = deerPattern(deer[0].meshes, DEER_N);
@@ -252,8 +262,11 @@ export async function buildTeam(count, modelUrl) {
     deer.forEach((d) => {
       d.mixer.setTime(t * 0.75 + d.offset);
       for (const b of d.legTops) b.scale.set(LEG_THIN, LEG_LONG, LEG_THIN);
-      if (d.neck1) { d.neck1.scale.set(0.8, 1.22, 0.84); d.neck1.rotateX(NECK_LIFT); }
-      if (d.head) { d.head.scale.set(1.02, 0.95, 1.0); d.head.rotateX(-NECK_LIFT * 0.8); }
+      if (d.torso) d.torso.scale.set(1, BODY_LONG, 1);
+      if (d.neck1) { d.neck1.scale.set(0.78, NECK_LONG, 0.82); d.neck1.rotateX(NECK_LIFT); }
+      if (d.neck2) d.neck2.rotateX(NECK_LIFT * 0.4);
+      if (d.head) { d.head.scale.setScalar(HEAD_SCALE); d.head.rotateX(-NECK_LIFT * 1.2); }
+      if (d.tail) d.tail.rotateX(TAIL_LIFT);
     });
     holder.updateMatrixWorld(true);
     deer.forEach((d, di) => {
