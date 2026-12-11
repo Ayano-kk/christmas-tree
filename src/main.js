@@ -142,7 +142,7 @@ const HINTS = {
   2: '打响指（或单击）让雪橇化作流星',
   3: '',
   4: '圣诞树长好后照片会自动展开（捏合手指或单击可提前）',
-  5: '握拳移到照片上、张开手掌放大，再握拳关闭（也可单击）· 捏合或双击送上祝福',
+  5: '握拳移到照片上、张开手掌放大，再握拳关闭（也可单击）· 打响指或双击送上祝福',
   6: '按 R 或点击“再看一遍”从头开始',
 };
 const AUTO_DURATION = { 1: 10, 2: 12, 4: 20, 5: 20 };
@@ -290,6 +290,11 @@ function restart() {
 const flashEl = document.getElementById('flash');
 function snap(origin) {
   if (S.scene !== 2) return;
+  flashAt(origin);
+  enter(3);
+}
+// 打响指时手指处闪一下光
+function flashAt(origin) {
   const x = origin ? origin.x : window.innerWidth * 0.6;
   const y = origin ? origin.y : window.innerHeight * 0.35;
   flashEl.style.left = x + 'px';
@@ -298,7 +303,6 @@ function snap(origin) {
     [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.8)' }],
     { duration: 700, easing: 'ease-out' },
   );
-  enter(3);
 }
 
 // 雪橇飞行路径
@@ -564,7 +568,9 @@ const gestures = new Gestures({
     const sp = handScreen();
     if ((type === 'fist' || type === 'palm') && S.scene === 1) next();
     if (type === 'snap' && S.scene === 2) snap(sp);
-    if (type === 'pinch' && (S.scene === 4 || (S.scene === 5 && photos.zoomed < 0))) next();
+    if (type === 'pinch' && S.scene === 4) next();
+    // 照片环节 → 祝福：打响指（照片放大时先不切）
+    if (type === 'snap' && S.scene === 5 && photos.zoomed < 0) { flashAt(sp); next(); }
     if (S.scene === 5) {
       // 放大后握拳 → 关闭；握拳停在照片上再张开手掌 → 放大
       if (type === 'fist' && photos.zoomed >= 0) photos.toggleZoom(photos.zoomed);
