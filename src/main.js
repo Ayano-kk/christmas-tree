@@ -108,11 +108,11 @@ const photos = new Photos(scene, mediaItems, { base: BASE, onAudio: (on) => musi
 // ---------- 形状（字体加载后再生成文字）----------
 const shapes = {};
 // 每一幕只用一部分粒子组成主体，其余粒子作为周围漂浮的星尘，避免主体过曝
-const TREE_SCALE = 1.2; // 圣诞树整体放大
+const TREE_SCALE = 1.4; // 圣诞树整体放大
 const N_TITLE = Math.floor(N * 0.3);
 const N_SLEIGH = Math.floor(N * 0.44);
 const N_TRAIL = Math.floor(N * 0.1);
-const N_TREE = Math.floor(N * 0.62);
+const N_TREE = Math.floor(N * 0.66);
 const N_TREE6 = Math.floor(N * 0.46);
 const N_BLESS = Math.floor(N * 0.2);
 let NT = N_SLEIGH, NTT = N_SLEIGH + N_TRAIL; // 雪橇队实际粒子数、加上尾迹
@@ -685,8 +685,8 @@ function loop() {
     if (!input.dragging && !input.keyYaw) cam.yaw *= Math.pow(0.6, dt);
   }
   const treeView = S.scene === 4 || S.scene === 5;
-  cam.goalDist = S.scene === 6 ? 25.5 : treeView ? 26.5 : 24;
-  camTarget.y += ((treeView ? 6.9 : 5.2) - camTarget.y) * Math.min(1, dt * 1.2);
+  cam.goalDist = S.scene === 6 ? 25.5 : treeView ? 27 : 24;
+  camTarget.y += ((treeView ? 9.1 : 5.2) - camTarget.y) * Math.min(1, dt * 1.2);
   // 照片环绕时镜头略微抬高，螺旋的前后层次更明显
   cam.pitch += ((S.scene === 5 ? 0.2 : 0.1) - cam.pitch) * Math.min(1, dt * 0.8);
   cam.dist += (cam.goalDist - cam.dist) * Math.min(1, dt * 1.5);

@@ -118,7 +118,18 @@ function makeCard(item, index) {
 }
 
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-const TREE_SCALE = 1.2, TREE_H = 11 * TREE_SCALE, TREE_R = 4.1 * TREE_SCALE;
+const TREE_SCALE = 1.4; // 和 main.js 里的一致
+const CARD_S = 0.68; // 未放大时卡片的缩放（放大后固定为 ZOOM_S）
+const ZOOM_S = 1.75;
+// 树在某个高度的外轮廓半径（和 shapes.js 的树形一致：枝条从 yAt(h) 向外下垂，梢头比起点低一些）
+function treeRadius(yWorld) {
+  const y = yWorld / TREE_SCALE + 0.6;
+  const h = Math.min(1, Math.max(0, (y - 1.3) / (11 - 1.3 + 0.35)));
+  return TREE_SCALE * (4.0 * Math.pow(1 - h, 1.05) + 0.2);
+}
+const Y0 = 2.6, Y1 = 13.2; // 螺旋从树脚到接近树梢
+const THREAD_OUT = 0.3; // 光丝贴着枝梢
+const CARD_OUT = 0.85; // 照片挂在光丝外侧一点
 
 export class Photos {
   // items：media/manifest.json 里的条目（或其 Promise）：{ type: 'image'|'video'|'live', image, video }
@@ -181,10 +192,10 @@ export class Photos {
       u.card = card;
       u.live = 0;
       const f = n > 1 ? i / (n - 1) : 0.5;
-      const y = 1.8 + f * 9.3;
-      const treeR = TREE_R * Math.pow(Math.max(0, 1 - (y - 0.35 * TREE_SCALE) / TREE_H), 1.12);
+      const y = Y0 + f * (Y1 - Y0);
+      const treeR = treeRadius(y);
       u.height = y;
-      u.radius = treeR + 2.9;
+      u.radius = treeR + CARD_OUT;
       u.angle = f * turns * Math.PI * 2;
       u.bobPhase = i * 1.3;
       // 从树上的一个点飞出
@@ -204,11 +215,11 @@ export class Photos {
     const f0 = -0.06, f1 = 1.06;
     for (let k = 0; k < M; k++) {
       const f = f0 + (f1 - f0) * (k / (M - 1));
-      const y = 1.8 + f * 9.3;
-      const treeR = TREE_R * Math.pow(Math.max(0, 1 - (y - 0.35 * TREE_SCALE) / TREE_H), 1.12);
-      const r = treeR + 2.9;
+      // 光丝从照片顶边穿过，半径按光丝自己所在高度贴着树的轮廓
+      const y = Y0 + f * (Y1 - Y0) + CARD_H * CARD_S * 0.5;
+      const r = treeRadius(y) + THREAD_OUT;
       const a = f * turns * Math.PI * 2;
-      pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 1] = y + CARD_H * 0.55; pos[k * 3 + 2] = Math.sin(a) * r;
+      pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 1] = y; pos[k * 3 + 2] = Math.sin(a) * r;
       seed[k] = Math.random();
     }
     const g = new THREE.BufferGeometry();
@@ -371,7 +382,7 @@ export class Photos {
       }
       this.updateMedia(m, u, dt, facing);
       // 实况照片动起来时像 iPhone 那样微微放大一点
-      m.scale.setScalar(p * (1 + u.hover * 0.14 + u.zoom * 0.75) * (1 + u.live * 0.035));
+      m.scale.setScalar(p * (CARD_S * (1 + u.hover * 0.18) * (1 - u.zoom) + ZOOM_S * u.zoom) * (1 + u.live * 0.035));
       const others = this.zoomed >= 0 && this.zoomed !== u.index ? 0.3 : 1;
       u.bright = Math.min(1, (depthB + u.hover * 0.25 + u.zoom) * 0.86);
       m.material.color.setScalar(u.bright);

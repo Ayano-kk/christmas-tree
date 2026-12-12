@@ -177,6 +177,11 @@ function wrap(ctx, text, maxW) {
 const LAV = [0.8, 0.68, 1.0];
 const ROSE_GOLD = [1.0, 0.72, 0.6];
 const COPPER = [1.0, 0.56, 0.36];
+// 树的笔触颜色：以粉色为主，带一点淡紫；高光是偏粉的白（叠加发光后密处会发白，所以饱和度给高一些）
+const TREE_PINK = [1.0, 0.4, 0.68];
+const TREE_ROSE = [1.0, 0.54, 0.8];
+const TREE_LAV = [0.92, 0.52, 1.0];
+const TREE_HI = [1.0, 0.72, 0.86];
 export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
   const s = alloc(N);
   const H = 11, R = 4.0, BASE = 1.3; // 树冠从 BASE 高度开始，下面露出树干
@@ -202,7 +207,7 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
   const yAt = (h) => BASE + h * crownH;
   const strokeCol = () => {
     const r = Math.random();
-    return r < 0.55 ? LAV : r < 0.85 ? PALETTE.softPink : PALETTE.white;
+    return r < 0.45 ? TREE_PINK : r < 0.75 ? TREE_ROSE : r < 0.93 ? TREE_LAV : TREE_HI;
   };
 
   // 1) 枝条笔触：从树干附近向外扫出、先微微拱起再下垂的弧线，末端带几根细小的针叶
@@ -248,7 +253,7 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
       }
       x += rand(-w, w); y += rand(-w, w) * 0.6; z += rand(-w, w);
       // 少数“高光笔触”更细更亮，像参考里那些白亮的枝条
-      const c = S.hi || Math.random() < 0.1 ? PALETTE.white : S.c;
+      const c = S.hi || Math.random() < 0.05 ? TREE_HI : S.c;
       put(x, y, z, c, S.h, 0.04, (S.hi ? 0.75 : 0.5) + 0.45 * t * rand(0.7, 1));
     }
   }
@@ -384,7 +389,7 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
     const r = 0.8 + Math.sqrt(Math.random()) * 7.5;
     const a = Math.random() * Math.PI * 2;
     const b = Math.random() < 0.06 ? 0.45 : 0.13;
-    put(Math.cos(a) * r, 0.02 + rand(0, 0.05), Math.sin(a) * r, Math.random() < 0.5 ? PALETTE.white : LAV, 0.0, 0.04, b);
+    put(Math.cos(a) * r, 0.02 + rand(0, 0.05), Math.sin(a) * r, Math.random() < 0.5 ? PALETTE.white : TREE_ROSE, 0.0, 0.04, b);
   }
   return s;
 }
