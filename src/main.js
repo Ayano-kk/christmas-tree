@@ -48,10 +48,10 @@ scene.background = (() => {
   c.height = 512;
   const g = c.getContext('2d');
   const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#02030a');
-  grad.addColorStop(0.55, '#0a0b22');
-  grad.addColorStop(0.85, '#1a0f2c');
-  grad.addColorStop(1, '#241233');
+  grad.addColorStop(0, '#010106');
+  grad.addColorStop(0.55, '#050614');
+  grad.addColorStop(0.85, '#0c0716');
+  grad.addColorStop(1, '#110919');
   g.fillStyle = grad;
   g.fillRect(0, 0, 4, 512);
   const t = new THREE.CanvasTexture(c);
@@ -742,7 +742,7 @@ function loop() {
   fireworks.update(dt, time);
   ripples.update(dt);
   // 极光：圣诞树出现后慢慢变亮（参考视频里 sky.wake(aurora)）
-  sky.goal = S.scene >= 4 ? 0.2 : S.scene >= 1 ? 0.08 : 0.04;
+  sky.goal = S.scene >= 4 ? 0.14 : S.scene >= 1 ? 0.06 : 0.03;
   sky.update(dt, time);
   photos.update(dt, camera, ps.spinCenter.clone().setY(0));
 

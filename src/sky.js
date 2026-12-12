@@ -78,7 +78,7 @@ export class Sky {
           // 地平线上的天光：让远山成为更暗的剪影
           float glow = smoothstep(-4.0, 6.0, vPos.y) * exp(-max(vPos.y - 6.0, 0.0) / 11.0);
           vec3 sky = mix(vec3(0.012, 0.045, 0.05), vec3(0.03, 0.02, 0.06), smoothstep(6.0, 22.0, vPos.y)) * glow;
-          gl_FragColor = vec4((col * uIntensity + sky * (0.4 + 3.0 * uIntensity)) * env, 1.0);
+          gl_FragColor = vec4((col * uIntensity + sky * (0.2 + 1.6 * uIntensity)) * env, 1.0);
         }`,
       side: THREE.BackSide,
       transparent: true,
@@ -88,8 +88,8 @@ export class Sky {
     this.aurora.renderOrder = -15;
     this.group.add(this.aurora);
     // 远山：远处一层略亮带极光的绿色反光，近处一层更暗
-    this.group.add(mountainLayer(64, 6.5, 0.0, [0.0032, 0.0034, 0.0075], [0.003, 0.012, 0.011]));
-    this.group.add(mountainLayer(56, 1.5, 2.4, [0.0011, 0.001, 0.0024], [0.002, 0.002, 0.005]));
+    this.group.add(mountainLayer(64, 6.5, 0.0, [0.0018, 0.0019, 0.0042], [0.002, 0.008, 0.007]));
+    this.group.add(mountainLayer(56, 1.5, 2.4, [0.0006, 0.0005, 0.0013], [0.0012, 0.0012, 0.003]));
     this.goal = 0.35;
   }
   update(dt, time) {
