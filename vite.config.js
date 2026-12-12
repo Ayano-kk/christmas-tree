@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { prepareMedia } from './tools/prepare-media.mjs';
 
 const CONTENT = path.resolve('content');
-const IMAGE_RE = /\.(jpe?g|png|webp)$/i;
+const MEDIA_RE = /\.(jpe?g|png|webp|heic|heif|mp4|mov|m4v|webm)$/i;
 
 // 本地预览专用：编辑面板通过这些接口写入 content/ 目录。线上网站没有这些接口。
 function editorPlugin() {
@@ -35,15 +36,20 @@ function editorPlugin() {
           if (req.method === 'POST' && url.pathname === '/upload') {
             const kind = url.searchParams.get('kind') === 'music' ? 'music' : 'photos';
             const name = safeName(url.searchParams.get('name') || 'file');
-            if (kind === 'photos' && !IMAGE_RE.test(name)) return send({ ok: false, error: '只支持 jpg/png/webp' });
+            if (kind === 'photos' && !MEDIA_RE.test(name)) return send({ ok: false, error: '只支持 jpg/png/webp/heic 图片和 mp4/mov/webm 视频' });
             if (kind === 'music' && !/\.mp3$/i.test(name)) return send({ ok: false, error: '只支持 mp3' });
             fs.writeFileSync(path.join(CONTENT, kind, name), await readBody(req));
+            if (kind === 'photos' && url.searchParams.get('last') !== '0') await prepareMedia();
             return send({ ok: true, name });
           }
           if (req.method === 'POST' && url.pathname === '/delete') {
-            const name = safeName(url.searchParams.get('name') || '');
-            const file = path.join(CONTENT, 'photos', name);
-            if (name && fs.existsSync(file)) fs.unlinkSync(file);
+            // 一个条目可能有两个文件（实况照片 = 图片 + 视频），用逗号分隔
+            for (const raw of String(url.searchParams.get('name') || '').split(',')) {
+              const name = safeName(raw);
+              const file = path.join(CONTENT, 'photos', name);
+              if (name && fs.existsSync(file)) fs.unlinkSync(file);
+            }
+            await prepareMedia();
             return send({ ok: true });
           }
           res.statusCode = 404;

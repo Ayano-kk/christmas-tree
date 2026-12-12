@@ -4,7 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node tools/prepare-media.mjs",
     "dev": "vite",
+    "prebuild": "node tools/prepare-media.mjs",
     "build": "vite build",
     "preview": "vite preview"
   },
@@ -13,6 +15,7 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "heic-convert": "^2.1.0",
     "vite": "^8.4.2"
   }
 }

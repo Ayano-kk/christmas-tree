@@ -178,11 +178,21 @@ export class Music {
 
   setMuted(m) {
     this.muted = m;
+    this.applyGain();
+  }
+
+  // 放大的视频有声音时，背景音乐压低
+  duck(on) {
+    this.ducked = on;
+    this.applyGain();
+  }
+
+  applyGain() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.master.gain.cancelScheduledValues(t);
     this.master.gain.setValueAtTime(this.master.gain.value, t);
-    this.master.gain.linearRampToValueAtTime(m ? 0 : 0.9, t + 0.4);
+    this.master.gain.linearRampToValueAtTime(this.muted ? 0 : this.ducked ? 0.12 : 0.9, t + 0.5);
   }
 
   update(dt) {

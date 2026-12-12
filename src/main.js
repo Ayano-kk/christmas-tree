@@ -11,6 +11,7 @@ import { starDust, titleText, christmasTree, blessingText, PALETTE } from './sha
 import { buildTeam } from './team3d.js';
 import { backgroundStars, Snow, ShootingStars, Fireworks, Ripples } from './effects.js';
 import { Photos } from './photos.js';
+import { Sky } from './sky.js';
 import { Music } from './music.js';
 import { Gestures } from './gestures.js';
 
@@ -18,12 +19,10 @@ const BASE = import.meta.env.BASE_URL;
 const DEBUG_SNAP = new URLSearchParams(location.search).has("snap");
 
 // ---------- 内容：照片、音乐 ----------
-const photoModules = import.meta.glob('../content/photos/*.{jpg,jpeg,png,webp,JPG,JPEG,PNG,WEBP}', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-});
-const photoUrls = Object.keys(photoModules).sort().map((k) => photoModules[k]);
+// 照片 / 视频 / 实况照片：构建时 tools/prepare-media.mjs 整理到 public/media，并生成清单
+const mediaItems = fetch(BASE + 'media/manifest.json', { cache: 'no-cache' })
+  .then((r) => (r.ok ? r.json() : []))
+  .catch(() => []);
 const musicModules = import.meta.glob('../content/music/*.mp3', { eager: true, query: '?url', import: 'default' });
 const musicUrl = (() => {
   if (!config.music) return '';
@@ -93,6 +92,7 @@ const N = 140000;
 const ps = new ParticleSystem(N);
 ps.material.uniforms.uSize.value = 3.5;
 scene.add(ps.points);
+const sky = new Sky(scene);
 const stars = backgroundStars();
 scene.add(stars);
 const snow = new Snow();
@@ -102,8 +102,8 @@ scene.add(shooting.points);
 const fireworks = new Fireworks();
 scene.add(fireworks.points);
 const ripples = new Ripples(scene);
-const photos = new Photos(scene, photoUrls);
 const music = new Music(musicUrl);
+const photos = new Photos(scene, mediaItems, { base: BASE, onAudio: (on) => music.duck(on) });
 
 // ---------- 形状（字体加载后再生成文字）----------
 const shapes = {};
@@ -735,11 +735,15 @@ function loop() {
   ps.material.uniforms.uPulse.value = pulse;
   ps.update(dt, time);
   if (DEBUG_SNAP && S.scene === 2) ps.pos.set(ps.targets.subarray(0, NT * 3));
+  if (DEBUG_SNAP && S.scene >= 4) { S.growth = Math.max(S.growth, 1); ps.pos.set(ps.targets); ps.col.set(ps.targetCol); }
   stars.material.uniforms.uTime.value = time;
   snow.update(dt, time);
   shooting.update(dt, time);
   fireworks.update(dt, time);
   ripples.update(dt);
+  // 极光：圣诞树出现后慢慢变亮（参考视频里 sky.wake(aurora)）
+  sky.goal = S.scene >= 4 ? 0.2 : S.scene >= 1 ? 0.08 : 0.04;
+  sky.update(dt, time);
   photos.update(dt, camera, ps.spinCenter.clone().setY(0));
 
   photos.setDark(true);
@@ -765,5 +769,5 @@ buildShapes().then(() => {
 });
 
 if (import.meta.env.DEV) {
-  import('./editor.js').then((m) => m.mountEditor(config, photoUrls, Object.keys(musicModules)));
+  import('./editor.js').then((m) => mediaItems.then((items) => m.mountEditor(config, items, BASE, Object.keys(musicModules))));
 }

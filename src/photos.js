@@ -7,6 +7,7 @@ const CARD_W = 2.1, CARD_H = 2.51;
 
 function loadImage(url) {
   return new Promise((resolve) => {
+    if (!url) return resolve(null);
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
@@ -14,46 +15,114 @@ function loadImage(url) {
   });
 }
 
-function cardTexture(img, index) {
-  const W = 512, H = 612, pad = 26, size = W - pad * 2;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d');
+// 视频元素：静音、内联播放（静音才能自动播放）；等到能画出第一帧再返回
+function loadVideo(url, loop) {
+  return new Promise((resolve) => {
+    if (!url) return resolve(null);
+    const v = document.createElement('video');
+    v.muted = true;
+    v.loop = loop;
+    v.playsInline = true;
+    v.setAttribute('playsinline', '');
+    v.preload = 'auto';
+    v.crossOrigin = 'anonymous';
+    let done = false;
+    const ok = () => { if (!done) { done = true; resolve(v); } };
+    v.addEventListener('loadeddata', ok, { once: true });
+    v.addEventListener('error', () => { if (!done) { done = true; resolve(null); } }, { once: true });
+    setTimeout(() => { if (!done) { done = true; resolve(v.readyState >= 2 ? v : null); } }, 15000);
+    v.src = url;
+    v.load();
+  });
+}
+
+const CW = 768, CH = 918, PAD = 39, SIZE = CW - PAD * 2;
+
+// 拍立得卡片：白边 + 正方形画面 + 底部手写字；实况照片右上角有 LIVE 标记，视频有播放标记
+function drawCard(card, source, index) {
+  const g = card.ctx;
   g.fillStyle = '#fff3f7';
-  g.fillRect(0, 0, W, H);
-  if (img) {
-    // 居中裁成正方形
-    const s = Math.min(img.width, img.height);
-    g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, pad, pad, size, size);
+  g.fillRect(0, 0, CW, CH);
+  const sw = source ? source.videoWidth || source.width : 0;
+  const sh = source ? source.videoHeight || source.height : 0;
+  if (source && sw && sh) {
+    // 居中裁成正方形；竖拍的偏上一点（人脸通常在上半部分）
+    const s = Math.min(sw, sh);
+    const sx = (sw - s) / 2;
+    const sy = sh > sw ? (sh - s) * 0.38 : (sh - s) / 2;
+    g.drawImage(source, sx, sy, s, s, PAD, PAD, SIZE, SIZE);
   } else {
-    const grad = g.createLinearGradient(0, 0, W, H);
+    const grad = g.createLinearGradient(0, 0, CW, CH);
     grad.addColorStop(0, '#ffc2d8');
     grad.addColorStop(1, '#c9a8ff');
     g.fillStyle = grad;
-    g.fillRect(pad, pad, size, size);
+    g.fillRect(PAD, PAD, SIZE, SIZE);
     g.fillStyle = 'rgba(255,255,255,0.9)';
     g.textAlign = 'center';
-    g.font = '600 44px "PingFang SC","Microsoft YaHei",sans-serif';
-    g.fillText(`照片 ${index + 1}`, W / 2, pad + size / 2);
-    g.font = '24px "PingFang SC","Microsoft YaHei",sans-serif';
-    g.fillText('放进 content/photos 即可替换', W / 2, pad + size / 2 + 50);
+    g.font = '600 66px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(`照片 ${index + 1}`, CW / 2, PAD + SIZE / 2);
+    g.font = '34px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText('照片、视频、实况照片都可以', CW / 2, PAD + SIZE / 2 + 70);
+  }
+  if (card.type === 'live') {
+    // iPhone 相册里那种 LIVE 标记：同心圆 + 字
+    const x = PAD + 22, y = PAD + 22, playing = card.livePlaying;
+    g.save();
+    g.fillStyle = 'rgba(255,255,255,0.78)';
+    g.beginPath();
+    g.roundRect(x, y, 128, 44, 22);
+    g.fill();
+    g.strokeStyle = g.fillStyle = playing ? '#e0457f' : '#444';
+    g.lineWidth = 3;
+    g.beginPath(); g.arc(x + 24, y + 22, 12, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(x + 24, y + 22, 5, 0, Math.PI * 2); g.fill();
+    g.setLineDash([2, 4]);
+    g.beginPath(); g.arc(x + 24, y + 22, 17, 0, Math.PI * 2); g.stroke();
+    g.setLineDash([]);
+    g.font = '600 24px -apple-system,"Helvetica Neue",sans-serif';
+    g.textAlign = 'left';
+    g.fillText('LIVE', x + 50, y + 31);
+    g.restore();
+  } else if (card.type === 'video' && !card.zoomedAudio) {
+    // 右下角一个小喇叭被划掉：提示放大后有声音
+    const x = PAD + SIZE - 66, y = PAD + SIZE - 66;
+    g.save();
+    g.fillStyle = 'rgba(0,0,0,0.38)';
+    g.beginPath(); g.arc(x + 22, y + 22, 26, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff';
+    g.beginPath();
+    g.moveTo(x + 10, y + 16); g.lineTo(x + 18, y + 16); g.lineTo(x + 27, y + 8);
+    g.lineTo(x + 27, y + 36); g.lineTo(x + 18, y + 28); g.lineTo(x + 10, y + 28); g.closePath(); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(x + 31, y + 15); g.lineTo(x + 39, y + 29); g.moveTo(x + 39, y + 15); g.lineTo(x + 31, y + 29); g.stroke();
+    g.restore();
   }
   g.fillStyle = '#e88fb0';
-  g.font = '40px "Great Vibes", cursive';
+  g.font = '60px "Great Vibes", cursive';
   g.textAlign = 'center';
-  g.fillText('Merry Christmas', W / 2, H - 22);
+  g.fillText('Merry Christmas', CW / 2, CH - 33);
+  card.tex.needsUpdate = true;
+}
+
+function makeCard(item, index) {
+  const c = document.createElement('canvas');
+  c.width = CW;
+  c.height = CH;
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  return tex;
+  tex.generateMipmaps = false; // 视频每帧都要更新，省掉生成 mipmap
+  tex.minFilter = THREE.LinearFilter;
+  return { type: item ? item.type : 'image', ctx: c.getContext('2d'), tex, index, still: null, video: null,
+    livePlaying: false, zoomedAudio: false, frameT: 0, nextLive: 4 + Math.random() * 10, replayT: 0 };
 }
 
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const TREE_SCALE = 1.2, TREE_H = 11 * TREE_SCALE, TREE_R = 4.1 * TREE_SCALE;
 
 export class Photos {
-  constructor(scene, urls) {
+  // items：media/manifest.json 里的条目（或其 Promise）：{ type: 'image'|'video'|'live', image, video }
+  constructor(scene, items, { base = '', onAudio = null } = {}) {
     this.group = new THREE.Group();
     scene.add(this.group);
     this.cards = [];
@@ -62,21 +131,43 @@ export class Photos {
     this.zoomed = -1;
     this.hover = -1; // 握拳时手停在哪张照片上
     this.orbit = 0;
-    this.urls = urls;
-    this.ready = this.build();
+    this.base = base;
+    this.onAudio = onAudio;
+    this.audioOn = false;
+    this.ready = this.build(items);
   }
 
-  async build() {
+  async build(itemsP) {
+    let items = [];
+    try { items = (await itemsP) || []; } catch { items = []; }
     // 没放照片时显示 10 个占位卡片
-    const list = this.urls.length ? this.urls : new Array(10).fill(null);
-    const imgs = await Promise.all(list.map((u) => (u ? loadImage(u) : null)));
+    const list = items.length ? items.slice(0, 12) : new Array(10).fill(null);
+    const url = (p) => (p ? this.base + p : '');
+    const cards = await Promise.all(list.map(async (it, i) => {
+      const card = makeCard(it, i);
+      if (it) {
+        const [still, video] = await Promise.all([loadImage(url(it.image)), loadVideo(url(it.video), it.type === 'video')]);
+        card.still = still;
+        card.video = video;
+        if (!video) card.type = 'image';
+        if (card.type === 'live') {
+          video.addEventListener('ended', () => {
+            card.livePlaying = false;
+            card.replayT = 0;
+            drawCard(card, card.still || video, i);
+          });
+        }
+      }
+      drawCard(card, card.still || card.video, i);
+      return card;
+    }));
     const geo = new THREE.PlaneGeometry(CARD_W, CARD_H);
     const n = list.length;
     // 螺旋：从树脚绕到树梢，大约 1.7 圈，半径跟着树形往上收
     const turns = Math.max(1.2, Math.min(2.2, n / 6));
-    imgs.forEach((img, i) => {
+    cards.forEach((card, i) => {
       const mat = new THREE.MeshBasicMaterial({
-        map: cardTexture(img, i),
+        map: card.tex,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
@@ -87,6 +178,8 @@ export class Photos {
       mesh.renderOrder = -1; // 先画照片，再叠粒子：树挡在照片前面时能看到树
       const u = mesh.userData;
       u.index = i;
+      u.card = card;
+      u.live = 0;
       const f = n > 1 ? i / (n - 1) : 0.5;
       const y = 1.8 + f * 9.3;
       const treeR = TREE_R * Math.pow(Math.max(0, 1 - (y - 0.35 * TREE_SCALE) / TREE_H), 1.12);
@@ -141,6 +234,75 @@ export class Photos {
     if (!on) { this.zoomed = -1; this.hover = -1; }
   }
 
+  playLive(card) {
+    const v = card.video;
+    if (!v || card.livePlaying) return;
+    card.livePlaying = true;
+    try { v.currentTime = 0; } catch { /* 还没加载好 */ }
+    v.play().catch(() => { card.livePlaying = false; });
+  }
+
+  // 视频：展开时静音循环播放，放大后打开声音（背景音乐自动压低）
+  // 实况照片：平时是静态照片；鼠标/握拳停在上面、放大、或者偶尔转到正面时，像 iPhone 一样动起来播一遍
+  updateMedia(m, u, dt, facing) {
+    const card = u.card;
+    const v = card.video;
+    if (!v) return;
+    const active = m.visible && this.progress > 0.3;
+    const zoomed = this.zoomed === u.index;
+    if (card.type === 'video') {
+      if (active && v.paused) v.play().catch(() => {});
+      else if (!active && !v.paused) v.pause();
+      const wantAudio = active && zoomed && u.zoom > 0.5;
+      if (wantAudio !== card.zoomedAudio) {
+        card.zoomedAudio = wantAudio;
+        v.muted = !wantAudio;
+        if (wantAudio) {
+          v.play().catch(() => { v.muted = true; card.zoomedAudio = false; });
+        }
+        if (!v.paused || !wantAudio) drawCard(card, v, u.index);
+      }
+    } else {
+      if (!active) {
+        if (card.livePlaying) { v.pause(); card.livePlaying = false; drawCard(card, card.still || v, u.index); }
+        u.hoverWas = false;
+        return;
+      }
+      const hovered = this.hover === u.index;
+      if (hovered && !u.hoverWas) this.playLive(card);
+      u.hoverWas = hovered;
+      if (zoomed && !u.zoomWas) this.playLive(card);
+      u.zoomWas = zoomed;
+      if (!card.livePlaying) {
+        card.replayT += dt;
+        // 放大时播完停 2.5 秒再播；平时转到正面的照片偶尔自己动一下
+        if (zoomed && card.replayT > 2.5) this.playLive(card);
+        card.nextLive -= dt;
+        if (card.nextLive <= 0) {
+          card.nextLive = 9 + Math.random() * 12;
+          if (this.progress >= 1 && this.zoomed < 0 && facing > 0.35) this.playLive(card);
+        }
+      }
+      u.live += ((card.livePlaying ? 1 : 0) - u.live) * Math.min(1, dt * 5);
+    }
+    // 播放中把视频帧画到卡片上（放大时 30 帧，平时 20 帧）
+    const playing = card.type === 'video' ? !v.paused : card.livePlaying;
+    if (!playing || v.readyState < 2) return;
+    card.frameT += dt;
+    if (card.frameT >= 1 / (u.zoom > 0.3 ? 30 : 20)) {
+      card.frameT = 0;
+      drawCard(card, v, u.index);
+    }
+  }
+
+  setAudio() {
+    const on = this.cards.some((m) => m.userData.card.zoomedAudio);
+    if (on !== this.audioOn) {
+      this.audioOn = on;
+      if (this.onAudio) this.onAudio(on);
+    }
+  }
+
   pick(raycaster) {
     const hits = raycaster.intersectObjects(this.cards.filter((c) => c.visible), false);
     if (!hits.length) return -1;
@@ -182,7 +344,7 @@ export class Photos {
       const u = m.userData;
       const p = ease((this.progress - u.delay) / (1 - 0.35));
       m.visible = p > 0.001;
-      if (!m.visible) continue;
+      if (!m.visible) { this.updateMedia(m, u, dt, 0); continue; }
       const a = u.angle + this.orbit + spin;
       tmp.set(center.x + Math.cos(a) * u.radius, u.height + Math.sin(this.orbit * 3 + u.bobPhase) * 0.06, center.z + Math.sin(a) * u.radius);
       origin.copy(u.origin).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -spin).add(center);
@@ -207,7 +369,9 @@ export class Photos {
         m.position.lerp(zp, u.zoom);
         m.quaternion.slerp(camera.quaternion, u.zoom);
       }
-      m.scale.setScalar(p * (1 + u.hover * 0.14 + u.zoom * 0.75));
+      this.updateMedia(m, u, dt, facing);
+      // 实况照片动起来时像 iPhone 那样微微放大一点
+      m.scale.setScalar(p * (1 + u.hover * 0.14 + u.zoom * 0.75) * (1 + u.live * 0.035));
       const others = this.zoomed >= 0 && this.zoomed !== u.index ? 0.3 : 1;
       u.bright = Math.min(1, (depthB + u.hover * 0.25 + u.zoom) * 0.86);
       m.material.color.setScalar(u.bright);
@@ -217,5 +381,6 @@ export class Photos {
       m.renderOrder = top ? 10 : -1;
       m.material.depthTest = !top;
     }
+    this.setAudio();
   }
 }

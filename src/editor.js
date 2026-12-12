@@ -14,7 +14,8 @@ const css = `
 .ed textarea { height: 60px; resize: vertical; }
 .ed .photos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
 .ed .photos div { position: relative; }
-.ed .photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; }
+.ed .photos img, .ed .photos video { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; display: block; }
+.ed .photos span { position: absolute; left: 3px; bottom: 3px; padding: 0 4px; border-radius: 3px; font-size: 10px; background: rgba(0,0,0,.55); }
 .ed .photos button { position: absolute; top: 2px; right: 2px; padding: 0 6px; font-size: 11px; }
 .ed .row { display: flex; gap: 8px; margin-top: 14px; }
 .ed .note { margin-top: 10px; color: rgba(255,220,235,.55); font-size: 12px; line-height: 1.5; }
@@ -42,7 +43,7 @@ function shrink(file) {
   });
 }
 
-export function mountEditor(config, photoUrls, musicKeys) {
+export function mountEditor(config, items, base, musicKeys) {
   const style = document.createElement('style');
   style.textContent = css;
   document.head.appendChild(style);
@@ -66,9 +67,10 @@ export function mountEditor(config, photoUrls, musicKeys) {
       ${musicNames.map((n) => `<option value="${n}">${n}</option>`).join('')}</select>
     <div class="row"><button id="ed-music-up">上传 mp3</button></div>
     <label><input type="checkbox" id="ed-auto"> 默认自动播放</label>
-    <label>照片（${photoUrls.length} 张，建议 10 张左右）</label>
+    <label>照片 / 视频 / 实况照片（${items.length} 项，建议 10 个左右）</label>
     <div class="photos" id="ed-photos"></div>
-    <div class="row"><button id="ed-photo-up">添加照片</button></div>
+    <div class="row"><button id="ed-photo-up">添加照片或视频</button></div>
+    <div class="note">实况照片：把同名的 HEIC（或 JPG）和 MOV 一起选上，例如 IMG_1234.HEIC + IMG_1234.MOV。视频放大后才有声音。</div>
     <div class="row"><button id="ed-save">保存并刷新</button></div>
     <div class="note">保存后内容写进 content 文件夹。提交并推送到 GitHub 后，网站会在一两分钟内自动更新。</div>
   `;
@@ -81,13 +83,16 @@ export function mountEditor(config, photoUrls, musicKeys) {
   $('ed-auto').checked = !!config.autoPlay;
 
   const grid = $('ed-photos');
-  photoUrls.forEach((u) => {
-    const name = decodeURIComponent(u.split('/').pop().split('?')[0]);
+  const TAG = { live: 'LIVE', video: '视频' };
+  items.forEach((it) => {
     const d = document.createElement('div');
-    d.innerHTML = `<img src="${u}"><button title="删除">×</button>`;
+    const thumb = it.image
+      ? `<img src="${base + it.image}">`
+      : `<video src="${base + it.video}#t=0.1" muted playsinline preload="metadata"></video>`;
+    d.innerHTML = `${thumb}${TAG[it.type] ? `<span>${TAG[it.type]}</span>` : ''}<button title="删除">×</button>`;
     d.querySelector('button').onclick = async () => {
-      if (!confirm(`删除 ${name}？`)) return;
-      await post(`/__editor/delete?name=${encodeURIComponent(name)}`, '');
+      if (!confirm(`删除 ${it.files.join(' + ')}？`)) return;
+      await post(`/__editor/delete?name=${encodeURIComponent(it.files.join(','))}`, '');
       location.reload();
     };
     grid.appendChild(d);
@@ -104,12 +109,16 @@ export function mountEditor(config, photoUrls, musicKeys) {
     });
 
   $('ed-photo-up').onclick = async () => {
-    const files = await pickFiles('image/*', true);
-    const stamp = Date.now();
+    const files = await pickFiles('image/*,video/*,.heic,.heif,.mov', true);
     for (let k = 0; k < files.length; k++) {
-      const blob = await shrink(files[k]);
-      const name = `${stamp}-${k}.jpg`;
-      await post(`/__editor/upload?kind=photos&name=${name}`, blob, 'application/octet-stream');
+      const f = files[k];
+      // 保留原文件名（实况照片靠同名配对）；普通 jpg/png/webp 先缩小再传，其他格式交给本地的整理脚本
+      const small = /\.(jpe?g|png|webp)$/i.test(f.name);
+      const blob = small ? await shrink(f) : f;
+      const name = small ? f.name.replace(/\.[^.]+$/, '.jpg') : f.name;
+      const last = k === files.length - 1 ? '1' : '0';
+      const res = await post(`/__editor/upload?kind=photos&last=${last}&name=${encodeURIComponent(name)}`, blob, 'application/octet-stream');
+      if (!res.ok) alert(`${f.name}：${res.error || '上传失败'}`);
     }
     if (files.length) location.reload();
   };
