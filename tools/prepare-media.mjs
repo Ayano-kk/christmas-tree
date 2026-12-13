@@ -53,7 +53,8 @@ function convertVideo(OUT, src, base) {
   const out = path.join(OUT, base + '.mp4');
   if (fresh(src, out)) return path.basename(out);
   // 实况照片也保留原声：放大播放时能听到（背景音乐会自动压低）
-  const audio = ['-c:a', 'aac', '-b:a', '128k'];
+  // 原声音量统一降到 70%：直接写进文件，iPhone 上也生效（iOS 不支持网页里改 video.volume）
+  const audio = ['-af', 'volume=0.7', '-c:a', 'aac', '-b:a', '128k'];
   ff(['-i', src, '-vf', "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))',fps=30",
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p', ...audio, '-movflags', '+faststart', out]);
   return path.basename(out);
