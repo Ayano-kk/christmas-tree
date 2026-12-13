@@ -5,9 +5,11 @@
 
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 
-const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm';
-const MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+// 手势模型和运行文件放在自己网站的 public/mediapipe/ 里（不从谷歌 / jsDelivr 下载，国内不用 VPN 也能用）
+// 版本要和 package.json 里的 @mediapipe/tasks-vision（1.3.0）对应
+const LOCAL = new URL('mediapipe/', document.baseURI).href;
+const WASM_URL = LOCAL.replace(/\/$/, '');
+const MODEL_URL = LOCAL + 'hand_landmarker.task';
 
 const CONNECTIONS = [
   [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
