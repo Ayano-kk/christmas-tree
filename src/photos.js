@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // 照片卡片：拍立得风格，从树上的光点飞出，沿螺旋环绕圣诞树缓缓公转，可放大。
 // 卡片和粒子在同一个场景里，有真实的前后遮挡：转到树后面的照片会被树挡住、变暗变小。
 
-const CARD_W = 2.1, CARD_H = 2.51;
+const CARD_H = 2.51; // 光丝相对螺旋中线的高度基准
 
 function loadImage(url) {
   return new Promise((resolve) => {
@@ -36,33 +36,57 @@ function loadVideo(url, loop) {
   });
 }
 
-const CW = 768, CH = 918, PAD = 39, SIZE = CW - PAD * 2;
+// 卡片画面按照片/视频自己的长宽比来：横的就是横卡片，竖的就是竖卡片，不裁切
+const MEDIA_LONG = 700; // 画面长边的像素
+const PAD = 34, BOTTOM = 128; // 拍立得白边、底部写字的留白
+const CARD_LONG = 2.65; // 卡片长边在场景里的长度（未缩放前）
 
-// 拍立得卡片：白边 + 正方形画面 + 底部手写字；实况照片右上角有 LIVE 标记，视频有播放标记
+function mediaSize(source) {
+  if (!source) return null;
+  const w = source.videoWidth || source.naturalWidth || source.width;
+  const h = source.videoHeight || source.naturalHeight || source.height;
+  return w && h ? [w, h] : null;
+}
+
+function layoutCard(card, source) {
+  const sz = mediaSize(source);
+  const aspect = sz ? Math.min(2.4, Math.max(0.42, sz[0] / sz[1])) : 1; // 太极端的比例稍微收一下
+  card.mw = Math.round(aspect >= 1 ? MEDIA_LONG : MEDIA_LONG * aspect);
+  card.mh = Math.round(aspect >= 1 ? MEDIA_LONG / aspect : MEDIA_LONG);
+  card.W = card.mw + PAD * 2;
+  card.H = card.mh + PAD + BOTTOM;
+  card.ctx.canvas.width = card.W;
+  card.ctx.canvas.height = card.H;
+  const k = CARD_LONG / Math.max(card.W, card.H);
+  card.worldW = card.W * k;
+  card.worldH = card.H * k;
+}
+
+// 拍立得卡片：白边 + 原比例画面 + 底部手写字；实况照片左上角有 LIVE 标记，视频有静音标记
 function drawCard(card, source, index) {
   const g = card.ctx;
+  const { W, H, mw, mh } = card;
   g.fillStyle = '#fff3f7';
-  g.fillRect(0, 0, CW, CH);
-  const sw = source ? source.videoWidth || source.width : 0;
-  const sh = source ? source.videoHeight || source.height : 0;
-  if (source && sw && sh) {
-    // 居中裁成正方形；竖拍的偏上一点（人脸通常在上半部分）
-    const s = Math.min(sw, sh);
-    const sx = (sw - s) / 2;
-    const sy = sh > sw ? (sh - s) * 0.38 : (sh - s) / 2;
-    g.drawImage(source, sx, sy, s, s, PAD, PAD, SIZE, SIZE);
+  g.fillRect(0, 0, W, H);
+  const sz = mediaSize(source);
+  if (source && sz) {
+    // 比例被收过的极端尺寸才会有一点点裁切，正常照片/视频完整显示
+    const sa = sz[0] / sz[1], ta = mw / mh;
+    let sw = sz[0], sh = sz[1], sx = 0, sy = 0;
+    if (sa > ta) { sw = sh * ta; sx = (sz[0] - sw) / 2; } else if (sa < ta) { sh = sw / ta; sy = (sz[1] - sh) / 2; }
+    g.drawImage(source, sx, sy, sw, sh, PAD, PAD, mw, mh);
   } else {
-    const grad = g.createLinearGradient(0, 0, CW, CH);
+    const grad = g.createLinearGradient(0, 0, W, H);
     grad.addColorStop(0, '#ffc2d8');
     grad.addColorStop(1, '#c9a8ff');
     g.fillStyle = grad;
-    g.fillRect(PAD, PAD, SIZE, SIZE);
+    g.fillRect(PAD, PAD, mw, mh);
     g.fillStyle = 'rgba(255,255,255,0.9)';
     g.textAlign = 'center';
     g.font = '600 66px "PingFang SC","Microsoft YaHei",sans-serif';
-    g.fillText(`照片 ${index + 1}`, CW / 2, PAD + SIZE / 2);
+    g.fillText(`照片 ${index + 1}`, W / 2, PAD + mh / 2);
     g.font = '34px "PingFang SC","Microsoft YaHei",sans-serif';
-    g.fillText('照片、视频、实况照片都可以', CW / 2, PAD + SIZE / 2 + 70);
+    g.fillText('照片、视频、实况照片都可以', W / 2, PAD + mh / 2 + 70);
   }
   if (card.type === 'live') {
     // iPhone 相册里那种 LIVE 标记：同心圆 + 字
@@ -85,7 +109,7 @@ function drawCard(card, source, index) {
     g.restore();
   } else if (card.type === 'video' && !card.zoomedAudio) {
     // 右下角一个小喇叭被划掉：提示放大后有声音
-    const x = PAD + SIZE - 66, y = PAD + SIZE - 66;
+    const x = PAD + mw - 66, y = PAD + mh - 66;
     g.save();
     g.fillStyle = 'rgba(0,0,0,0.38)';
     g.beginPath(); g.arc(x + 22, y + 22, 26, 0, Math.PI * 2); g.fill();
@@ -98,16 +122,14 @@ function drawCard(card, source, index) {
     g.restore();
   }
   g.fillStyle = '#e88fb0';
-  g.font = '60px "Great Vibes", cursive';
+  g.font = `${Math.round(Math.min(60, W * 0.13))}px "Great Vibes", cursive`;
   g.textAlign = 'center';
-  g.fillText('Merry Christmas', CW / 2, CH - 33);
+  g.fillText('Merry Christmas', W / 2, H - BOTTOM * 0.3);
   card.tex.needsUpdate = true;
 }
 
 function makeCard(item, index) {
   const c = document.createElement('canvas');
-  c.width = CW;
-  c.height = CH;
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -170,10 +192,10 @@ export class Photos {
           });
         }
       }
+      layoutCard(card, card.still || card.video);
       drawCard(card, card.still || card.video, i);
       return card;
     }));
-    const geo = new THREE.PlaneGeometry(CARD_W, CARD_H);
     const n = list.length;
     // 螺旋：从树脚绕到树梢，大约 1.7 圈，半径跟着树形往上收
     const turns = Math.max(1.2, Math.min(2.6, n / 6));
@@ -186,7 +208,7 @@ export class Photos {
         depthWrite: true,
         toneMapped: false,
       });
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(card.worldW, card.worldH), mat);
       mesh.renderOrder = -1; // 先画照片，再叠粒子：树挡在照片前面时能看到树
       const u = mesh.userData;
       u.index = i;
@@ -195,7 +217,8 @@ export class Photos {
       const f = n > 1 ? i / (n - 1) : 0.5;
       const y = Y0 + f * (Y1 - Y0);
       const treeR = treeRadius(y);
-      u.height = y;
+      // 卡片顶边挂在光丝上：高矮不同的卡片顶边对齐
+      u.height = y + (CARD_H - card.worldH) * CARD_S * 0.5;
       u.radius = treeR + CARD_OUT;
       u.angle = f * turns * Math.PI * 2;
       u.bobPhase = i * 1.3;
