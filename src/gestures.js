@@ -35,7 +35,7 @@ export class Gestures {
   async start() {
     if (this.enabled) return true;
     try {
-      this.setStatus('正在打开摄像头…');
+      this.setStatus('正在打开摄像头…', true);
       this.stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 640, height: 480, facingMode: 'user' },
         audio: false,
@@ -43,7 +43,7 @@ export class Gestures {
       this.video.srcObject = this.stream;
       await this.video.play();
       if (!this.landmarker) {
-        this.setStatus('正在加载手势模型…');
+        this.setStatus('正在加载手势模型…', true);
         const fileset = await FilesetResolver.forVisionTasks(WASM_URL);
         this.landmarker = await HandLandmarker.createFromOptions(fileset, {
           baseOptions: { modelAssetPath: MODEL_URL, delegate: 'GPU' },
@@ -57,11 +57,11 @@ export class Gestures {
       this.overlay.width = 320;
       this.overlay.height = 240;
       this.enabled = true;
-      this.setStatus('把手举到摄像头前');
+      this.setStatus('把手举到摄像头前', true);
       return true;
     } catch (e) {
       console.warn('手势不可用', e);
-      this.setStatus('摄像头不可用，可以用鼠标和键盘');
+      this.setStatus('摄像头不可用，可以用鼠标和键盘', true);
       this.stop();
       return false;
     }
@@ -75,8 +75,14 @@ export class Gestures {
     this.octx.clearRect(0, 0, this.overlay.width, this.overlay.height);
   }
 
-  setStatus(t) {
-    if (this.status) this.status.textContent = t;
+  // 摄像头画面不显示（只在后台识别手势）。只有打开过程和出错这类提示会在右上角淡入淡出，
+  // “握拳”“张开手掌”这类实时状态不再显示，手势反馈交给画面里的光标
+  setStatus(t, important = false) {
+    if (!this.status || !important) return;
+    this.status.textContent = t;
+    this.status.classList.add('show');
+    clearTimeout(this.statusTimer);
+    this.statusTimer = setTimeout(() => this.status.classList.remove('show'), 2800);
   }
 
   update(now) {
@@ -160,6 +166,7 @@ export class Gestures {
   }
 
   draw(lm) {
+    if (!this.showPreview) return; // 预览画面隐藏时不画手部骨架
     const c = this.octx;
     const W = this.overlay.width, H = this.overlay.height;
     c.clearRect(0, 0, W, H);

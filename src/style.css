@@ -53,12 +53,15 @@ html, body {
   background: rgba(0,0,0,.4); display: none;
 }
 #cam-box.on { display: block; }
+/* 摄像头画面隐藏：元素保留（视频要持续解码给手势识别用），只是看不见 */
+#cam-box { opacity: 0; pointer-events: none; }
 #cam, #cam-overlay { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); object-fit: cover; }
 #cam { opacity: .45; }
 #cam-status {
-  position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: #ffd0e2;
-  text-shadow: 0 0 4px #000;
+  position: absolute; top: 54px; right: 18px; font-size: 12px; letter-spacing: .08em; color: rgba(255,214,230,.75);
+  text-shadow: 0 0 6px #000; opacity: 0; transition: opacity .8s; pointer-events: none;
 }
+#cam-status.show { opacity: 1; }
 #hand-cursor {
   position: fixed; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
   pointer-events: none; z-index: 6; opacity: 0; transition: opacity .3s;
