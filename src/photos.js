@@ -133,7 +133,7 @@ const CARD_OUT = 0.85; // 照片挂在光丝外侧一点
 
 export class Photos {
   // items：media/manifest.json 里的条目（或其 Promise）：{ type: 'image'|'video'|'live', image, video }
-  constructor(scene, items, { base = '', onAudio = null } = {}) {
+  constructor(scene, items, { base = '', max = 10, onAudio = null } = {}) {
     this.group = new THREE.Group();
     scene.add(this.group);
     this.cards = [];
@@ -143,6 +143,7 @@ export class Photos {
     this.hover = -1; // 握拳时手停在哪张照片上
     this.orbit = 0;
     this.base = base;
+    this.max = max;
     this.onAudio = onAudio;
     this.audioOn = false;
     this.ready = this.build(items);
@@ -151,8 +152,8 @@ export class Photos {
   async build(itemsP) {
     let items = [];
     try { items = (await itemsP) || []; } catch { items = []; }
-    // 没放照片时显示 10 个占位卡片
-    const list = items.length ? items.slice(0, 12) : new Array(10).fill(null);
+    // 没放照片时显示占位卡片（数量 = 这一份的照片位上限）
+    const list = items.length ? items.slice(0, this.max) : new Array(this.max).fill(null);
     const url = (p) => (p ? this.base + p : '');
     const cards = await Promise.all(list.map(async (it, i) => {
       const card = makeCard(it, i);
@@ -175,7 +176,7 @@ export class Photos {
     const geo = new THREE.PlaneGeometry(CARD_W, CARD_H);
     const n = list.length;
     // 螺旋：从树脚绕到树梢，大约 1.7 圈，半径跟着树形往上收
-    const turns = Math.max(1.2, Math.min(2.2, n / 6));
+    const turns = Math.max(1.2, Math.min(2.6, n / 6));
     cards.forEach((card, i) => {
       const mat = new THREE.MeshBasicMaterial({
         map: card.tex,
@@ -250,7 +251,10 @@ export class Photos {
     if (!v || card.livePlaying) return;
     card.livePlaying = true;
     try { v.currentTime = 0; } catch { /* 还没加载好 */ }
-    v.play().catch(() => { card.livePlaying = false; });
+    v.play().catch(() => {
+      // 带声音播放被浏览器拦下时，改成静音再播
+      if (!v.muted) { v.muted = true; v.play().catch(() => { card.livePlaying = false; }); } else card.livePlaying = false;
+    });
   }
 
   // 视频：展开时静音循环播放，放大后打开声音（背景音乐自动压低）
@@ -276,8 +280,15 @@ export class Photos {
     } else {
       if (!active) {
         if (card.livePlaying) { v.pause(); card.livePlaying = false; drawCard(card, card.still || v, u.index); }
+        if (card.zoomedAudio) { card.zoomedAudio = false; v.muted = true; }
         u.hoverWas = false;
         return;
+      }
+      // 放大时实况照片带原声播放（背景音乐压低）；悬停、自动播放时保持静音
+      const wantAudio = zoomed;
+      if (wantAudio !== card.zoomedAudio) {
+        card.zoomedAudio = wantAudio;
+        v.muted = !wantAudio;
       }
       const hovered = this.hover === u.index;
       if (hovered && !u.hoverWas) this.playLive(card);

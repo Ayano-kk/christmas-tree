@@ -4,11 +4,12 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "predev": "node tools/prepare-media.mjs",
-    "dev": "vite",
-    "prebuild": "node tools/prepare-media.mjs",
-    "build": "vite build",
-    "preview": "vite preview"
+    "dev": "vite --mode tuotuo",
+    "dev:tuotuo": "vite --mode tuotuo",
+    "dev:nangua": "vite --mode nangua",
+    "dev:moxianbao": "vite --mode moxianbao",
+    "build": "node tools/build-all.mjs",
+    "preview": "vite preview --outDir dist"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.3.0",

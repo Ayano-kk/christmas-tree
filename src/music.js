@@ -192,7 +192,7 @@ export class Music {
     const t = this.ctx.currentTime;
     this.master.gain.cancelScheduledValues(t);
     this.master.gain.setValueAtTime(this.master.gain.value, t);
-    this.master.gain.linearRampToValueAtTime(this.muted ? 0 : this.ducked ? 0.12 : 0.9, t + 0.5);
+    this.master.gain.linearRampToValueAtTime(this.muted ? 0 : this.ducked ? 0.2 : 0.9, t + 0.5);
   }
 
   update(dt) {

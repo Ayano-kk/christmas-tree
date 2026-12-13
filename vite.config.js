@@ -2,12 +2,12 @@ import { defineConfig } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { prepareMedia } from './tools/prepare-media.mjs';
+import { getSite } from './tools/sites.mjs';
 
-const CONTENT = path.resolve('content');
 const MEDIA_RE = /\.(jpe?g|png|webp|heic|heif|mp4|mov|m4v|webm)$/i;
 
 // 本地预览专用：编辑面板通过这些接口写入 content/ 目录。线上网站没有这些接口。
-function editorPlugin() {
+function editorPlugin(site, CONTENT) {
   const readBody = (req) =>
     new Promise((resolve, reject) => {
       const chunks = [];
@@ -20,7 +20,8 @@ function editorPlugin() {
   return {
     name: 'christmas-editor',
     apply: 'serve',
-    configureServer(server) {
+    async configureServer(server) {
+      await prepareMedia(site.slug);
       server.middlewares.use('/__editor', async (req, res) => {
         try {
           const url = new URL(req.url, 'http://x');
@@ -37,9 +38,9 @@ function editorPlugin() {
             const kind = url.searchParams.get('kind') === 'music' ? 'music' : 'photos';
             const name = safeName(url.searchParams.get('name') || 'file');
             if (kind === 'photos' && !MEDIA_RE.test(name)) return send({ ok: false, error: '只支持 jpg/png/webp/heic 图片和 mp4/mov/webm 视频' });
-            if (kind === 'music' && !/\.mp3$/i.test(name)) return send({ ok: false, error: '只支持 mp3' });
+            if (kind === 'music' && !/\.(mp3|m4a|wav|ogg)$/i.test(name)) return send({ ok: false, error: '只支持 mp3 / m4a / wav / ogg' });
             fs.writeFileSync(path.join(CONTENT, kind, name), await readBody(req));
-            if (kind === 'photos' && url.searchParams.get('last') !== '0') await prepareMedia();
+            if (kind === 'photos' && url.searchParams.get('last') !== '0') await prepareMedia(site.slug);
             return send({ ok: true, name });
           }
           if (req.method === 'POST' && url.pathname === '/delete') {
@@ -49,7 +50,7 @@ function editorPlugin() {
               const file = path.join(CONTENT, 'photos', name);
               if (name && fs.existsSync(file)) fs.unlinkSync(file);
             }
-            await prepareMedia();
+            await prepareMedia(site.slug);
             return send({ ok: true });
           }
           res.statusCode = 404;
@@ -63,8 +64,15 @@ function editorPlugin() {
   };
 }
 
-export default defineConfig({
-  base: './',
-  plugins: [editorPlugin()],
-  build: { chunkSizeWarningLimit: 2000 },
+// 用 --mode 选哪一份圣诞树：npm run dev:tuotuo / dev:nangua / dev:moxianbao（构建见 tools/build-all.mjs）
+export default defineConfig(({ mode }) => {
+  const site = getSite(mode);
+  const CONTENT = path.resolve('content', site.folder);
+  return {
+    base: './',
+    resolve: { alias: { '@content': CONTENT } },
+    define: { __SITE__: JSON.stringify(site) },
+    plugins: [editorPlugin(site, CONTENT)],
+    build: { chunkSizeWarningLimit: 2000 },
+  };
 });

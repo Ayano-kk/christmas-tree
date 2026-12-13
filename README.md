@@ -2,27 +2,40 @@
 
 一段约 90 秒、分 7 幕的 3D 粒子动画网页：星空 → Merry Christmas → 圣诞老人雪橇 → 流星坠落 → 圣诞树生长（树顶粉色爱心）→ 照片回忆 → 名字和祝福。支持摄像头手势、鼠标和键盘控制。
 
+## 三份圣诞树
+
+同一套程序做成三份，各有自己的照片、音乐和祝福语，部署成三个网址：
+
+| 文件夹 | 照片位 | 网址 |
+| --- | --- | --- |
+| `content/坨坨圣诞树/` | 10 | https://ayano-kk.github.io/christmas-tree/tuotuo/ |
+| `content/南瓜圣诞树/` | 10 | https://ayano-kk.github.io/christmas-tree/nangua/ |
+| `content/魔仙堡圣诞树/` | 15 | https://ayano-kk.github.io/christmas-tree/moxianbao/ |
+
+根地址 https://ayano-kk.github.io/christmas-tree/ 只显示一行 Merry Christmas，不列出这三份的链接。照片位数量在 `tools/sites.mjs` 里。
+
 ## 修改内容
 
-所有内容都在 `content/` 文件夹里：
+每个文件夹里都有一份 `说明.txt`，结构一样：
 
 | 内容 | 位置 |
 | --- | --- |
-| 标题、名字、祝福语、是否自动播放 | `content/config.json` |
-| 照片、视频、iPhone 实况照片（建议 10 个左右，按文件名排序） | `content/photos/` |
-| 背景音乐（可选，mp3） | 放进 `content/music/`，并在 `config.json` 的 `music` 里写文件名 |
+| 标题、名字、祝福语、是否自动播放 | `config.json` |
+| 照片、视频、iPhone 实况照片（按文件名排序，超出照片位的不显示） | `photos/` |
+| 背景音乐（mp3 / m4a / wav / ogg，可选） | `music/`：放一首就自动用它；多首时在 `config.json` 的 `music` 里写文件名 |
 
 不放音乐时，网页会实时合成八音盒版的 Jingle Bells 和 We Wish You a Merry Christmas（公有领域曲目）。
 
-也可以在本地预览时点左上角的“编辑内容”按钮，直接上传照片、改文字。这个按钮只在本地出现，线上网站没有。
+也可以在本地预览时点左上角的“编辑内容”按钮，直接上传照片、视频、音乐，改文字。这个按钮只在本地出现，线上网站没有。
 
-> 注意：仓库是公开的，放进 `content/photos/` 的照片和视频任何人都能看到。
+> 注意：仓库是公开的，放进 `content/` 的照片和视频任何人都能看到。
 
 ### 视频和实况照片
 
-- **视频**：mp4 / mov / webm 都可以，直接放进 `content/photos/`。照片环节里视频会静音循环播放；放大后打开声音，背景音乐自动压低。
-- **iPhone 实况照片**：一张实况照片其实是同名的一张图 + 一段 3 秒视频。在 Mac“照片”App 里选中后用“文件 → 导出 → 导出未修改的原件”，会得到 `IMG_1234.HEIC` 和 `IMG_1234.MOV`，两个一起放进 `content/photos/` 即可（文件名必须相同）。平时显示静态照片，鼠标或握拳停在上面、放大时，会像 iPhone 那样动起来播一遍，转到正面时偶尔也会自己动一下。
-- HEIC、MOV（HEVC 编码）浏览器不一定能直接播放，构建时 `tools/prepare-media.mjs` 会自动转成 JPG 和 H.264 MP4、缩小尺寸，放到 `public/media/`（这个文件夹不进仓库）。GitHub Actions 会自动做这一步，你只需要提交原文件。
+- **视频**：mp4 / mov / webm 都可以。照片环节里视频静音循环播放；放大后打开声音。
+- **iPhone 实况照片**：同名的一张图 + 一段视频算一张实况照片，例如 `IMG_1234.JPG` + `IMG_1234.MOV`（HEIC + MOV 也可以），两个一起放进 `photos/`。平时显示静态照片，鼠标或握拳停在上面时静音动一下；放大后带原声播放；转到正面时偶尔也会自己动一下。
+- **背景音乐自动调低**：放大视频或实况照片时，背景音乐降到约两成音量（不暂停），关掉放大后恢复。
+- HEIC、MOV（HEVC 编码）浏览器不一定能直接播放，构建时 `tools/prepare-media.mjs` 会自动转成 JPG 和 H.264 MP4、缩小尺寸，放到 `public/media/<slug>/`（不进仓库）。GitHub Actions 会自动做这一步，你只需要提交原文件。
 - 单个文件尽量小于 20 MB，视频建议 15 秒以内，网页打开会更快。
 
 ## 本地预览
@@ -31,14 +44,16 @@
 
 ```bash
 npm install
-npm run dev
+npm run dev:tuotuo      # 坨坨圣诞树
+npm run dev:nangua      # 南瓜圣诞树
+npm run dev:moxianbao   # 魔仙堡圣诞树
 ```
 
 打开终端里显示的地址（通常是 http://localhost:5173）。摄像头在 localhost 下可以直接用。
 
 ## 部署
 
-推送到 `main` 分支后，GitHub Actions 会自动构建并发布到 GitHub Pages，一两分钟后生效。
+推送到 `main` 分支后，GitHub Actions 会运行 `npm run build`（`tools/build-all.mjs`）依次构建三份，发布到 GitHub Pages，一两分钟后生效。
 
 ## 操作方式
 

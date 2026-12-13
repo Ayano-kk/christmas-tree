@@ -1,5 +1,5 @@
 // 编辑面板：只在本地预览（npm run dev）时出现，用来改文字、换照片和音乐。
-// 修改会直接写进 content/ 目录，之后提交到 GitHub 就会自动更新网站。
+// 修改会直接写进 content/<这一份的文件夹>/，之后提交到 GitHub 就会自动更新网站。
 
 const css = `
 .ed-btn { position: fixed; top: 16px; left: 16px; z-index: 30; }
@@ -43,7 +43,7 @@ function shrink(file) {
   });
 }
 
-export function mountEditor(config, items, base, musicKeys) {
+export function mountEditor(config, items, base, musicKeys, site) {
   const style = document.createElement('style');
   style.textContent = css;
   document.head.appendChild(style);
@@ -58,21 +58,21 @@ export function mountEditor(config, items, base, musicKeys) {
   const panel = document.createElement('div');
   panel.className = 'ed';
   panel.innerHTML = `
-    <h3>编辑内容（仅本地可见）</h3>
+    <h3>编辑「${site.folder}」（仅本地可见）</h3>
     <label>标题文字</label><input type="text" id="ed-title">
     <label>名字（第 6 幕 “To 名字”）</label><input type="text" id="ed-name">
     <label>祝福语</label><textarea id="ed-blessing"></textarea>
     <label>背景音乐</label>
-    <select id="ed-music"><option value="">默认：八音盒圣诞旋律</option>
+    <select id="ed-music"><option value="">${musicNames.length ? '默认：music 文件夹里的第一首' : '默认：八音盒圣诞旋律'}</option>
       ${musicNames.map((n) => `<option value="${n}">${n}</option>`).join('')}</select>
-    <div class="row"><button id="ed-music-up">上传 mp3</button></div>
+    <div class="row"><button id="ed-music-up">上传音乐</button></div>
     <label><input type="checkbox" id="ed-auto"> 默认自动播放</label>
-    <label>照片 / 视频 / 实况照片（${items.length} 项，建议 10 个左右）</label>
+    <label>照片 / 视频 / 实况照片（${items.length} / ${site.max}）</label>
     <div class="photos" id="ed-photos"></div>
     <div class="row"><button id="ed-photo-up">添加照片或视频</button></div>
     <div class="note">实况照片：把同名的 HEIC（或 JPG）和 MOV 一起选上，例如 IMG_1234.HEIC + IMG_1234.MOV。视频放大后才有声音。</div>
     <div class="row"><button id="ed-save">保存并刷新</button></div>
-    <div class="note">保存后内容写进 content 文件夹。提交并推送到 GitHub 后，网站会在一两分钟内自动更新。</div>
+    <div class="note">保存后内容写进 content/${site.folder} 文件夹。提交并推送到 GitHub 后，网站会在一两分钟内自动更新。</div>
   `;
   document.body.appendChild(panel);
   const $ = (id) => panel.querySelector('#' + id);
@@ -110,6 +110,9 @@ export function mountEditor(config, items, base, musicKeys) {
 
   $('ed-photo-up').onclick = async () => {
     const files = await pickFiles('image/*,video/*,.heic,.heif,.mov', true);
+    // 实况照片的图和视频算一项，按不带后缀的文件名估算会新增几项
+    const bases = new Set(files.map((f) => f.name.replace(/\.[^.]+$/, '').toLowerCase()));
+    if (items.length + bases.size > site.max && !confirm(`这一份最多 ${site.max} 项，现在 ${items.length} 项，再加 ${bases.size} 项会超出，超出的不会显示。继续上传？`)) return;
     for (let k = 0; k < files.length; k++) {
       const f = files[k];
       // 保留原文件名（实况照片靠同名配对）；普通 jpg/png/webp 先缩小再传，其他格式交给本地的整理脚本
@@ -123,7 +126,7 @@ export function mountEditor(config, items, base, musicKeys) {
     if (files.length) location.reload();
   };
   $('ed-music-up').onclick = async () => {
-    const [f] = await pickFiles('audio/mpeg,.mp3', false);
+    const [f] = await pickFiles('audio/*,.mp3,.m4a,.wav,.ogg', false);
     if (!f) return;
     const res = await post(`/__editor/upload?kind=music&name=${encodeURIComponent(f.name)}`, f, 'application/octet-stream');
     if (res.ok) {

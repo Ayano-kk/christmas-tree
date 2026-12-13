@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
-import config from '../content/config.json';
+import config from '@content/config.json';
 import { ParticleSystem } from './particles.js';
 import { starDust, titleText, christmasTree, blessingText, PALETTE } from './shapes.js';
 import { buildTeam } from './team3d.js';
@@ -20,13 +20,15 @@ const DEBUG_SNAP = new URLSearchParams(location.search).has("snap");
 
 // ---------- 内容：照片、音乐 ----------
 // 照片 / 视频 / 实况照片：构建时 tools/prepare-media.mjs 整理到 public/media，并生成清单
-const mediaItems = fetch(BASE + 'media/manifest.json', { cache: 'no-cache' })
+const SITE = __SITE__; // 这一份圣诞树：{ folder, slug, max }
+const mediaItems = fetch(`${BASE}media/${SITE.slug}/manifest.json`, { cache: 'no-cache' })
   .then((r) => (r.ok ? r.json() : []))
   .catch(() => []);
-const musicModules = import.meta.glob('../content/music/*.mp3', { eager: true, query: '?url', import: 'default' });
+const musicModules = import.meta.glob('@content/music/*.{mp3,m4a,wav,ogg,MP3,M4A,WAV,OGG}', { eager: true, query: '?url', import: 'default' });
+// BGM：config.json 里写了文件名就用那首；没写但 music 文件夹里有歌，就用第一首；都没有就用合成的八音盒
 const musicUrl = (() => {
-  if (!config.music) return '';
-  const key = Object.keys(musicModules).find((k) => k.endsWith('/' + config.music));
+  const keys = Object.keys(musicModules).sort();
+  const key = config.music ? keys.find((k) => k.endsWith('/' + config.music)) : keys[0];
   return key ? musicModules[key] : '';
 })();
 
@@ -103,7 +105,7 @@ const fireworks = new Fireworks();
 scene.add(fireworks.points);
 const ripples = new Ripples(scene);
 const music = new Music(musicUrl);
-const photos = new Photos(scene, mediaItems, { base: BASE, onAudio: (on) => music.duck(on) });
+const photos = new Photos(scene, mediaItems, { base: BASE, max: SITE.max, onAudio: (on) => music.duck(on) });
 
 // ---------- 形状（字体加载后再生成文字）----------
 const shapes = {};
@@ -769,5 +771,5 @@ buildShapes().then(() => {
 });
 
 if (import.meta.env.DEV) {
-  import('./editor.js').then((m) => mediaItems.then((items) => m.mountEditor(config, items, BASE, Object.keys(musicModules))));
+  import('./editor.js').then((m) => mediaItems.then((items) => m.mountEditor(config, items, BASE, Object.keys(musicModules), SITE)));
 }
