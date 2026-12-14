@@ -4,6 +4,7 @@
 // 连续状态：palm（张开手掌）、point（只伸食指）、x/y（手在画面中的位置，已做镜像，0~1）
 
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import { SnapDetector } from './snap.js';
 
 // 手势模型和运行文件放在自己网站的 public/mediapipe/ 里（不从谷歌 / jsDelivr 下载，国内不用 VPN 也能用）
 // 版本要和 package.json 里的 @mediapipe/tasks-vision（1.3.0）对应
@@ -28,8 +29,7 @@ export class Gestures {
     this.enabled = false;
     this.state = { present: false, palm: false, fist: false, pinch: false, point: false, x: 0.5, y: 0.5 };
     this.hold = { palm: 0, fist: 0, pinch: 0, point: 0 };
-    this.snapArmed = 0;
-    this.snapArmTime = 0;
+    this.snap = new SnapDetector();
     this.lastVideoTime = -1;
     this.lastDetect = 0;
   }
@@ -39,7 +39,8 @@ export class Gestures {
     try {
       this.setStatus('正在打开摄像头…');
       this.stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 640, height: 480, facingMode: 'user' },
+        // 帧率越高，响指那一下越不容易被拍糊；摄像头不支持 60 帧时会自动用 30 帧
+        video: { width: 640, height: 480, facingMode: 'user', frameRate: { ideal: 60 } },
         audio: false,
       });
       this.video.srcObject = this.stream;
@@ -83,7 +84,7 @@ export class Gestures {
 
   update(now) {
     if (!this.enabled || !this.landmarker || this.video.readyState < 2) return this.state;
-    if (now - this.lastDetect < 30) return this.state; // 约 30 帧/秒
+    if (now - this.lastDetect < 14) return this.state; // 跟着摄像头帧率走，最多约 60 帧/秒
     if (this.video.currentTime === this.lastVideoTime) return this.state;
     this.lastDetect = now;
     this.lastVideoTime = this.video.currentTime;
@@ -99,7 +100,7 @@ export class Gestures {
       this.state.present = false;
       this.state.palm = this.state.fist = this.state.pinch = this.state.point = false;
       this.hold.palm = this.hold.fist = this.hold.pinch = this.hold.point = 0;
-      this.snapArmed = 0;
+      this.snap.update(now, null); // 丢帧不清空响指的预备状态（弹指那一下画面常常是糊的）
       this.setStatus('未检测到手');
       return this.state;
     }
@@ -135,16 +136,9 @@ export class Gestures {
     if (palm && !s.palm) this.onEvent('palm');
     if (pinch && !s.pinch) this.onEvent('pinch');
 
-    // 打响指：拇指和中指先捏住（至少 2 帧），然后 0.4 秒内快速分开
-    if (thumbMiddle < 0.32 && !rawFist) {
-      this.snapArmed++;
-      this.snapArmTime = now;
-    } else if (this.snapArmed >= 2 && thumbMiddle > 0.7 && now - this.snapArmTime < 400) {
-      this.snapArmed = 0;
-      this.onEvent('snap');
-    } else if (now - this.snapArmTime > 400) {
-      this.snapArmed = 0;
-    }
+    // 打响指：见 snap.js
+    const midExt = d(lm[0], lm[12]) / Math.max(1e-4, d(lm[0], lm[10]));
+    if (this.snap.update(now, { tm: thumbMiddle, ti: thumbIndex, mid: midExt, fist: rawFist })) this.onEvent('snap');
 
     s.present = true;
     s.palm = palm;
