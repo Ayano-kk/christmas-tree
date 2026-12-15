@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `content/坨坨圣诞树/` | 10 | https://ayano-kk.github.io/christmas-tree/tuotuo/ |
 | `content/南瓜圣诞树/` | 10 | https://ayano-kk.github.io/christmas-tree/nangua/ |
-| `content/魔仙堡圣诞树/` | 15 | https://ayano-kk.github.io/christmas-tree/moxianbao/ |
+| `content/魔仙堡圣诞树/` | 30 | https://ayano-kk.github.io/christmas-tree/moxianbao/ |
 
 根地址 https://ayano-kk.github.io/christmas-tree/ 只显示一行 Merry Christmas，不列出这三份的链接。照片位数量在 `tools/sites.mjs` 里。
 

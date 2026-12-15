@@ -166,6 +166,7 @@ export class Photos {
     this.orbit = 0;
     this.base = base;
     this.max = max;
+    this.cardS = CARD_S;
     this.onAudio = onAudio;
     this.audioOn = false;
     this.ready = this.build(items);
@@ -197,8 +198,10 @@ export class Photos {
       return card;
     }));
     const n = list.length;
-    // 螺旋：从树脚绕到树梢，大约 1.7 圈，半径跟着树形往上收
-    const turns = Math.max(1.2, Math.min(2.6, n / 6));
+    // 照片多于 15 张时卡片稍微缩小、螺旋多绕几圈，避免挤在一起（15 张以内和原来一样）
+    this.cardS = CARD_S * (n > 15 ? Math.pow(15 / n, 0.4) : 1);
+    // 螺旋：从树脚绕到树梢，半径跟着树形往上收
+    const turns = Math.max(1.2, Math.min(n > 15 ? 3.6 : 2.6, n / 6));
     cards.forEach((card, i) => {
       const mat = new THREE.MeshBasicMaterial({
         map: card.tex,
@@ -218,7 +221,7 @@ export class Photos {
       const y = Y0 + f * (Y1 - Y0);
       const treeR = treeRadius(y);
       // 卡片顶边挂在光丝上：高矮不同的卡片顶边对齐
-      u.height = y + (CARD_H - card.worldH) * CARD_S * 0.5;
+      u.height = y + (CARD_H - card.worldH) * this.cardS * 0.5;
       u.radius = treeR + CARD_OUT;
       u.angle = f * turns * Math.PI * 2;
       u.bobPhase = i * 1.3;
@@ -240,7 +243,7 @@ export class Photos {
     for (let k = 0; k < M; k++) {
       const f = f0 + (f1 - f0) * (k / (M - 1));
       // 光丝从照片顶边穿过，半径按光丝自己所在高度贴着树的轮廓
-      const y = Y0 + f * (Y1 - Y0) + CARD_H * CARD_S * 0.5;
+      const y = Y0 + f * (Y1 - Y0) + CARD_H * this.cardS * 0.5;
       const r = treeRadius(y) + THREAD_OUT;
       const a = f * turns * Math.PI * 2;
       pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 1] = y; pos[k * 3 + 2] = Math.sin(a) * r;
@@ -416,7 +419,7 @@ export class Photos {
       }
       this.updateMedia(m, u, dt, facing);
       // 实况照片动起来时像 iPhone 那样微微放大一点
-      m.scale.setScalar(p * (CARD_S * (1 + u.hover * 0.18) * (1 - u.zoom) + ZOOM_S * u.zoom) * (1 + u.live * 0.035));
+      m.scale.setScalar(p * (this.cardS * (1 + u.hover * 0.18) * (1 - u.zoom) + ZOOM_S * u.zoom) * (1 + u.live * 0.035));
       const others = this.zoomed >= 0 && this.zoomed !== u.index ? 0.3 : 1;
       u.bright = Math.min(1, (depthB + u.hover * 0.25 + u.zoom) * 0.86);
       m.material.color.setScalar(u.bright);

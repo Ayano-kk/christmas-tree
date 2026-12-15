@@ -3,7 +3,7 @@
 export const SITES = [
   { folder: '坨坨圣诞树', slug: 'tuotuo', max: 10 },
   { folder: '南瓜圣诞树', slug: 'nangua', max: 10 },
-  { folder: '魔仙堡圣诞树', slug: 'moxianbao', max: 15 },
+  { folder: '魔仙堡圣诞树', slug: 'moxianbao', max: 30 },
 ];
 
 // 按 slug 或文件夹名找；找不到（比如 vite 默认的 development 模式）就用第一份
