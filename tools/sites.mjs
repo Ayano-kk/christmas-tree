@@ -2,7 +2,7 @@
 // max：照片位数量（照片、视频、实况照片合计）
 export const SITES = [
   { folder: '坨坨圣诞树', slug: 'tuotuo', max: 10 },
-  { folder: '南瓜圣诞树', slug: 'nangua', max: 10 },
+  { folder: '南瓜圣诞树', slug: 'nangua', max: 20 },
   { folder: '魔仙堡圣诞树', slug: 'moxianbao', max: 30 },
 ];
 
