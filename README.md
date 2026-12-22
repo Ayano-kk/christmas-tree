@@ -77,4 +77,4 @@ npm run dev:moxianbao   # 魔仙堡圣诞树
 
 ## 技术
 
-Three.js 粒子 + UnrealBloom 辉光，MediaPipe Hand Landmarker 识别手势，Vite 打包。字体 Great Vibes 使用 SIL Open Font License（见 `public/fonts/OFL.txt`）。驯鹿模型是 Quaternius 的 Stag（CC0 公共领域），粒子跟随模型自带的奔跑动画。雪橇和圣诞老人是用距离场雕刻的点云，由 `tools/gen-sleigh.mjs` 离线生成 `public/models/sleigh.bin`，改造型后重新运行 `node tools/gen-sleigh.mjs` 即可。
+Three.js 粒子 + UnrealBloom 辉光，MediaPipe Hand Landmarker 识别手势，Vite 打包。字体 Great Vibes 使用 SIL Open Font License（见 `public/fonts/OFL.txt`）。驯鹿模型是 Quaternius 的 Stag（CC0 公共领域），飞奔的步态在 `src/gait.js` 里用算式生成。雪橇和圣诞老人是用距离场雕刻的点云，由 `tools/gen-sleigh.mjs` 离线生成 `public/models/sleigh.bin`，改造型后重新运行 `node tools/gen-sleigh.mjs` 即可。

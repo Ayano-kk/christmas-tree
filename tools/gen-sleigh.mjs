@@ -1,9 +1,11 @@
 // 离线生成第 2 幕雪橇和圣诞老人的粒子点云：用带平滑融合的距离场（SDF）雕刻模型，再在表面均匀取点。
 // 运行：node tools/gen-sleigh.mjs  → public/models/sleigh.bin
-// 文件格式：uint32 点数 N，float32[N*3] 坐标，uint8[N] 部件编号（见 PART）
+// 文件格式：uint32 点数 N，float32[N*3] 坐标，uint8[N]：低 4 位是部件编号（见 PART，决定颜色），高 4 位是活动部位（见 SEG，决定跟着哪块身体动）
 import fs from 'fs';
 
 export const PART = { body: 0, gold: 1, coat: 2, fur: 3, face: 4, dark: 5, sack: 6, giftA: 7, giftB: 8, ribbon: 9, inner: 10 };
+// 活动部位：0 雪橇本身不动，其余由 src/team3d.js 每帧驱动。z<0 是离镜头远的那只手（负责挥手），z>0 是近的那只（握缰绳）
+export const SEG = { sleigh: 0, body: 1, head: 2, hat: 3, farUpper: 4, farFore: 5, nearUpper: 6, nearFore: 7 };
 
 // ---------- 基础距离函数 ----------
 const sqrt = Math.sqrt, abs = Math.abs, min = Math.min, max = Math.max;
@@ -153,28 +155,37 @@ function coatSDF(x, y, z) {
   d = smin(d, ellipsoid(x, y, z, -0.25, 1.0, 0, 0.36, 0.25, 0.6), 0.25); // 肩膀
   for (const s of [-1, 1]) {
     d = smin(d, cone(x, y, z, [-0.1, -0.05, s * 0.26], [0.6, -0.02, s * 0.28], 0.25, 0.2), 0.12); // 大腿
-    d = smin(d, cone(x, y, z, [-0.28, 1.0, s * 0.5], [0.08, 0.62, s * 0.6], 0.17, 0.15), 0.12); // 上臂
-    d = smin(d, cone(x, y, z, [0.08, 0.62, s * 0.6], [0.62, 0.78, s * 0.36], 0.15, 0.12), 0.08); // 前臂
+    d = smin(d, sphere(x, y, z, -0.26, 1.0, s * 0.46, 0.17), 0.12); // 肩头（手臂单独做，见下）
   }
   return d;
 }
+// 手臂：上臂、前臂、袖口、手套分开雕刻，运行时绕肩膀和手肘转动。关节坐标要和 src/team3d.js 里的 ARM 一致
+const upperArm = (s) => (x, y, z) => cone(x - SX, y, z, [-0.28, 1.0, s * 0.5], [0.08, 0.62, s * 0.6], 0.16, 0.14);
+const foreArm = (s) => (x, y, z) => cone(x - SX, y, z, [0.08, 0.62, s * 0.6], [0.62, 0.78, s * 0.36], 0.14, 0.115);
+const cuff = (s) => (x, y, z) => torus(x - SX, y, z, [0.6, 0.775, s * 0.37], [0.88, 0.26, -s * 0.39], 0.12, 0.052);
+// 连指手套：手掌 + 一根大拇指
+const glove = (s) => (x, y, z) => {
+  x -= SX;
+  const d = cone(x, y, z, [0.7, 0.805, s * 0.325], [0.86, 0.85, s * 0.255], 0.105, 0.115);
+  return smin(d, cone(x, y, z, [0.7, 0.86, s * 0.32], [0.78, 0.98, s * 0.27], 0.05, 0.045), 0.05);
+};
 function furSDF(x, y, z) {
   x -= SX;
   let d = cone(x, y, z, [0.2, 1.0, 0], [0.48, 0.05, 0], 0.07, 0.07); // 前襟毛边
   d = min(d, torus(x, y, z, [-0.18, 1.16, 0], [0.25, 1, 0], 0.3, 0.08)); // 领口
-  for (const s of [-1, 1]) d = min(d, torus(x, y, z, [0.6, 0.78, s * 0.37], [0.97, 0.25, -s * 0.4], 0.12, 0.05)); // 袖口
+  return d;
+}
+function beardSDF(x, y, z) {
+  x -= SX;
   // 胡子：一大团带起伏的胡子 + 两撇八字胡 + 眉毛
   let b = ellipsoid(x, y, z, 0.03, 1.16, 0, 0.27, 0.38, 0.33) + noise(x * 2, y * 2, z * 2) * 0.03;
   for (const s of [-1, 1]) {
     b = smin(b, cone(x, y, z, [0.14, 1.47, s * 0.02], [0.12, 1.42, s * 0.2], 0.06, 0.04), 0.04);
     b = min(b, cone(x, y, z, [0.12, 1.68, s * 0.06], [0.08, 1.69, s * 0.18], 0.028, 0.02));
   }
-  d = min(d, b);
-  // 帽子毛边和帽尖绒球
-  d = min(d, torus(x, y, z, [-0.1, 1.83, 0], [-0.25, 1, 0], 0.3, 0.08));
-  d = min(d, sphere(x, y, z, -0.7, 2.12, 0, 0.11));
-  return d;
+  return min(b, torus(x, y, z, [-0.1, 1.83, 0], [-0.25, 1, 0], 0.3, 0.08)); // 帽子毛边
 }
+const pompom = (x, y, z) => sphere(x - SX, y, z, -0.7, 2.12, 0, 0.12); // 帽尖绒球
 const hatCurve = spline([[-0.1, 1.85, 0], [-0.17, 2.2, 0], [-0.4, 2.38, 0], [-0.62, 2.28, 0], [-0.7, 2.14, 0]], 8);
 const hatTube = tubeSDF(hatCurve, 0.28, 0.04);
 const hatSDF = (x, y, z) => hatTube(x - SX, y, z);
@@ -187,10 +198,9 @@ function faceSDF(x, y, z) {
 }
 function darkSDF(x, y, z) {
   x -= SX;
-  // 腰带：躯干外面的一圈 + 手套
+  // 腰带：躯干外面的一圈
   let d = max(abs(y - 0.42) - 0.06, ellipsoid(x, y, z, -0.18, 0.42, 0, 0.66, 0.4, 0.62));
   d = max(d, -ellipsoid(x, y, z, -0.18, 0.42, 0, 0.6, 0.4, 0.56));
-  for (const s of [-1, 1]) d = min(d, ellipsoid(x, y, z, 0.74, 0.8, s * 0.33, 0.13, 0.11, 0.1));
   return d;
 }
 const buckle = (x, y, z) => roundBox(x - SX, y, z, [0.46, 0.42, 0], [0.03, 0.1, 0.11], 0.02);
@@ -219,12 +229,15 @@ const ribA = ribbonOf([-1.02, 1.28, 0.3], 0.2, 0.5, -0.25);
 const ribB = ribbonOf([-1.72, 1.12, -0.26], 0.17, -0.3, 0.3);
 
 const parts = [
-  [PART.body, bodySDF], [PART.inner, seat], [PART.gold, goldSDF], [PART.coat, coatSDF], [PART.fur, furSDF], [PART.coat, hatSDF],
-  [PART.face, faceSDF], [PART.dark, darkSDF], [PART.gold, buckle], [PART.sack, sackSDF], [PART.gold, tie],
+  [PART.body, bodySDF], [PART.inner, seat], [PART.gold, goldSDF], [PART.sack, sackSDF], [PART.gold, tie],
+  [PART.coat, coatSDF, SEG.body], [PART.fur, furSDF, SEG.body], [PART.dark, darkSDF, SEG.body], [PART.gold, buckle, SEG.body],
+  [PART.fur, beardSDF, SEG.head], [PART.face, faceSDF, SEG.head], [PART.coat, hatSDF, SEG.hat], [PART.fur, pompom, SEG.hat],
+  [PART.coat, upperArm(-1), SEG.farUpper], [PART.coat, foreArm(-1), SEG.farFore], [PART.fur, cuff(-1), SEG.farFore], [PART.dark, glove(-1), SEG.farFore],
+  [PART.coat, upperArm(1), SEG.nearUpper], [PART.coat, foreArm(1), SEG.nearFore], [PART.fur, cuff(1), SEG.nearFore], [PART.dark, glove(1), SEG.nearFore],
   [PART.giftA, giftA], [PART.giftB, giftB], [PART.ribbon, ribA], [PART.ribbon, ribB],
 ];
 const sdf = (x, y, z) => { let d = 1e9; for (const [, f] of parts) d = min(d, f(x, y, z)); return d; };
-const partAt = (x, y, z) => { let best = 0, bd = 1e9; for (const [id, f] of parts) { const d = f(x, y, z); if (d < bd) { bd = d; best = id; } } return best; };
+const partAt = (x, y, z) => { let best = 0, bd = 1e9; for (const [id, f, seg = 0] of parts) { const d = f(x, y, z); if (d < bd) { bd = d; best = id | (seg << 4); } } return best; };
 
 // ---------- 表面取点 ----------
 const STEP = 0.018, COARSE = 0.12;
@@ -249,15 +262,16 @@ for (let cx = B[0]; cx < B[3]; cx += COARSE) for (let cy = B[1]; cy < B[4]; cy +
   }
 }
 // 每个部件最多保留多少点（运行时按配额从里面取，够用即可，文件小一些）
-const CAP = { [PART.body]: 9000, [PART.inner]: 600, [PART.gold]: 14000, [PART.coat]: 7000, [PART.fur]: 5000, [PART.face]: 1800, [PART.dark]: 1400, [PART.sack]: 3500, [PART.giftA]: 1200, [PART.giftB]: 900, [PART.ribbon]: 1200 };
+const CAP = { [PART.body]: 9000, [PART.inner]: 600, [PART.gold]: 14000, [PART.coat]: 7000, [PART.fur]: 5000, [PART.face]: 1800, [PART.dark]: 2400, [PART.sack]: 3500, [PART.giftA]: 1200, [PART.giftB]: 900, [PART.ribbon]: 1200 };
 for (let i = out.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [out[i], out[j]] = [out[j], out[i]]; }
 const used = {};
-const kept = out.filter((p) => (used[p[3]] = (used[p[3]] || 0) + 1) <= CAP[p[3]]);
+// 手臂面积小，单独计数、全部保留，挥手时才看得清
+const kept = out.filter((p) => { const arm = p[3] >> 4 >= SEG.farUpper, id = arm ? 'arm' : p[3] & 15; return (used[id] = (used[id] || 0) + 1) <= (arm ? 12000 : CAP[id]); });
 const N = kept.length;
 const buf = Buffer.alloc(4 + N * 13);
 buf.writeUInt32LE(N, 0);
 kept.forEach((p, i) => { buf.writeFloatLE(p[0], 4 + i * 12); buf.writeFloatLE(p[1], 4 + i * 12 + 4); buf.writeFloatLE(p[2], 4 + i * 12 + 8); buf.writeUInt8(p[3], 4 + N * 12 + i); });
 fs.writeFileSync(new URL('../public/models/sleigh.bin', import.meta.url), buf);
 const counts = {};
-for (const p of kept) counts[p[3]] = (counts[p[3]] || 0) + 1;
+for (const p of kept) { const k = `${p[3] & 15}/${p[3] >> 4}`; counts[k] = (counts[k] || 0) + 1; }
 console.log('raw', out.length, 'kept', N, JSON.stringify(counts));

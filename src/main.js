@@ -105,7 +105,11 @@ const fireworks = new Fireworks();
 scene.add(fireworks.points);
 const ripples = new Ripples(scene);
 const music = new Music(musicUrl);
-const photos = new Photos(scene, mediaItems, { base: BASE, max: SITE.max, onAudio: (on) => music.duck(on) });
+// 花体字：标题粒子和照片卡片上的手写字都要用
+const fontReady = new FontFace('Great Vibes', `url(${BASE}fonts/GreatVibes-Regular.ttf)`).load()
+  .then((face) => document.fonts.add(face))
+  .catch((e) => console.warn('字体加载失败，使用系统字体', e));
+const photos = new Photos(scene, mediaItems, { base: BASE, max: SITE.max, font: fontReady, onAudio: (on) => music.duck(on) });
 
 // ---------- 形状（字体加载后再生成文字）----------
 const shapes = {};
@@ -119,12 +123,7 @@ const N_TREE6 = Math.floor(N * 0.46);
 const N_BLESS = Math.floor(N * 0.2);
 let NT = N_SLEIGH, NTT = N_SLEIGH + N_TRAIL; // 雪橇队实际粒子数、加上尾迹
 async function buildShapes() {
-  try {
-    const face = new FontFace('Great Vibes', `url(${BASE}fonts/GreatVibes-Regular.ttf)`);
-    document.fonts.add(await face.load());
-  } catch (e) {
-    console.warn('字体加载失败，使用系统字体', e);
-  }
+  await fontReady;
   shapes.dust = starDust(N);
   shapes.dim = starDust(N);
   for (let i = 0; i < shapes.dim.col.length; i++) shapes.dim.col[i] *= 0.45;
@@ -215,7 +214,7 @@ function enter(n) {
           ps.targetCol[i * 3] = TC0[i * 3] * TEAM_B; ps.targetCol[i * 3 + 1] = TC0[i * 3 + 1] * TEAM_B; ps.targetCol[i * 3 + 2] = TC0[i * 3 + 2] * TEAM_B;
         } else {
           const c = Math.random() < 0.5 ? PALETTE.gold : PALETTE.pink;
-          ps.targetCol[i * 3] = c[0] * 0.6; ps.targetCol[i * 3 + 1] = c[1] * 0.6; ps.targetCol[i * 3 + 2] = c[2] * 0.6;
+          ps.targetCol[i * 3] = c[0] * 0.42; ps.targetCol[i * 3 + 1] = c[1] * 0.42; ps.targetCol[i * 3 + 2] = c[2] * 0.42;
         }
         ps.spin[i] = 0;
       }
@@ -368,7 +367,7 @@ function updateScene(dt, time) {
       T[i * 3 + 2] = a.z - x1 * sy + lz * cy;
     }
     // 尾迹：从雪橇尾部不断向后流出的光尘
-    const tx = -8.2, ty = -0.6;
+    const tx = -8.6, ty = -0.6;
     for (let i = NT; i < NTT; i++) {
       const ph = (R[i * 4] + t * 0.35) % 1;
       sleighPath(Math.max(0, t - ph * 1.2), vA);
@@ -379,6 +378,10 @@ function updateScene(dt, time) {
       T[i * 3] = vA.x + lx * cy + lz * sy;
       T[i * 3 + 1] = vA.y + ly;
       T[i * 3 + 2] = vA.z - lx * sy + lz * cy;
+      // 飘到尽头的光尘回到雪橇尾部重新出发：直接挪过去再慢慢亮起来，不会倒着飞回去堆成一团亮斑
+      if (t > 1.5 && ph < dt * 0.35) {
+        for (let k = i * 3; k < i * 3 + 3; k++) { ps.pos[k] = T[k]; ps.vel[k] = 0; ps.col[k] = 0; }
+      }
     }
     ps.scatter = Math.max(ps.scatter, S.explode * 0.6);
   }

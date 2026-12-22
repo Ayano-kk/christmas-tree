@@ -5,20 +5,27 @@ import * as THREE from 'three';
 
 const CARD_H = 2.51; // 光丝相对螺旋中线的高度基准
 
-function loadImage(url) {
-  return new Promise((resolve) => {
-    if (!url) return resolve(null);
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = url;
-  });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const RETRY = [1500, 5000, 15000]; // 网络不稳时，隔多久重试一次
+
+async function loadImage(url) {
+  if (!url) return null;
+  for (let k = 0; ; k++) {
+    const img = await new Promise((resolve) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => resolve(null);
+      im.src = url;
+    });
+    if (img || k >= RETRY.length) return img;
+    await wait(RETRY[k]);
+  }
 }
 
-// 视频元素：静音、内联播放（静音才能自动播放）；等到能画出第一帧再返回
-function loadVideo(url, loop) {
-  return new Promise((resolve) => {
-    if (!url) return resolve(null);
+// 视频元素：静音、内联播放（静音才能自动播放）；能画出第一帧时返回。再慢也一直等，出错才重试
+async function loadVideo(url, loop) {
+  if (!url) return null;
+  for (let k = 0; ; k++) {
     const v = document.createElement('video');
     v.muted = true;
     v.loop = loop;
@@ -26,18 +33,22 @@ function loadVideo(url, loop) {
     v.setAttribute('playsinline', '');
     v.preload = 'auto';
     v.crossOrigin = 'anonymous';
-    let done = false;
-    const ok = () => { if (!done) { done = true; resolve(v); } };
-    v.addEventListener('loadeddata', ok, { once: true });
-    v.addEventListener('error', () => { if (!done) { done = true; resolve(null); } }, { once: true });
-    setTimeout(() => { if (!done) { done = true; resolve(v.readyState >= 2 ? v : null); } }, 15000);
-    v.src = url;
-    v.load();
-  });
+    const ok = await new Promise((resolve) => {
+      v.addEventListener('loadeddata', () => resolve(true), { once: true });
+      v.addEventListener('error', () => resolve(false), { once: true });
+      v.src = url;
+      v.load();
+    });
+    if (ok) return v;
+    if (k >= RETRY.length) return null;
+    await wait(RETRY[k]);
+  }
 }
 
 // 卡片画面按照片/视频自己的长宽比来：横的就是横卡片，竖的就是竖卡片，不裁切
-const MEDIA_LONG = 700; // 画面长边的像素
+const MEDIA_LONG = 700; // 排版用的画面长边（下面的白边、字号都按这个尺寸定）
+const LONG_SMALL = 420; // 挂在树上时实际画多大：屏幕上只有一两百像素，画太大反而有噪点
+const LONG_ZOOM = 1600; // 放大后最多画到多大（不超过照片原图）
 const PAD = 34, BOTTOM = 128; // 拍立得白边、底部写字的留白
 const CARD_LONG = 2.65; // 卡片长边在场景里的长度（未缩放前）
 
@@ -55,17 +66,40 @@ function layoutCard(card, source) {
   card.mh = Math.round(aspect >= 1 ? MEDIA_LONG / aspect : MEDIA_LONG);
   card.W = card.mw + PAD * 2;
   card.H = card.mh + PAD + BOTTOM;
-  card.ctx.canvas.width = card.W;
-  card.ctx.canvas.height = card.H;
   const k = CARD_LONG / Math.max(card.W, card.H);
   card.worldW = card.W * k;
   card.worldH = card.H * k;
 }
 
+// 切换卡片画布的精细程度：放大时按原图的清晰度重画，缩回去再换成小图，省显存
+function setDetail(card, big) {
+  const sz = mediaSize(faceOf(card));
+  const long = big ? Math.max(MEDIA_LONG, Math.min(LONG_ZOOM, sz ? Math.max(sz[0], sz[1]) : 0)) : LONG_SMALL;
+  if (card.long === long) return;
+  card.long = long;
+  card.big = big;
+  const c = card.ctx.canvas, s = long / MEDIA_LONG;
+  card.tex.dispose(); // 尺寸变了，显卡上的贴图要重新建
+  c.width = Math.round(card.W * s);
+  c.height = Math.round(card.H * s);
+  card.tex.generateMipmaps = !big;
+  card.tex.minFilter = big ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+}
+
+// 现在该画什么：正在播放就画视频，否则画静态的照片 / 视频封面
+function faceOf(card) {
+  const v = card.video;
+  if (v && v.readyState >= 2 && (card.type === 'video' ? !card.still || v.currentTime > 0 : card.livePlaying || !card.still)) return v;
+  return card.still;
+}
+
 // 拍立得卡片：白边 + 原比例画面 + 底部手写字；实况照片左上角有 LIVE 标记，视频有静音标记
-function drawCard(card, source, index) {
+function drawCard(card, source = faceOf(card)) {
   const g = card.ctx;
-  const { W, H, mw, mh } = card;
+  const { W, H, mw, mh, index } = card;
+  const s = card.long / MEDIA_LONG;
+  g.setTransform(s, 0, 0, s, 0, 0);
+  g.imageSmoothingQuality = 'high';
   g.fillStyle = '#fff3f7';
   g.fillRect(0, 0, W, H);
   const sz = mediaSize(source);
@@ -133,9 +167,7 @@ function makeCard(item, index) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  tex.generateMipmaps = false; // 视频每帧都要更新，省掉生成 mipmap
-  tex.minFilter = THREE.LinearFilter;
-  return { type: item ? item.type : 'image', ctx: c.getContext('2d'), tex, index, still: null, video: null,
+  return { type: item ? item.type : 'image', ctx: c.getContext('2d'), tex, index, still: null, video: null, long: 0, big: false,
     livePlaying: false, zoomedAudio: false, frameT: 0, nextLive: 4 + Math.random() * 10, replayT: 0 };
 }
 
@@ -155,7 +187,7 @@ const CARD_OUT = 0.85; // 照片挂在光丝外侧一点
 
 export class Photos {
   // items：media/manifest.json 里的条目（或其 Promise）：{ type: 'image'|'video'|'live', image, video }
-  constructor(scene, items, { base = '', max = 10, onAudio = null } = {}) {
+  constructor(scene, items, { base = '', max = 10, onAudio = null, font = null } = {}) {
     this.group = new THREE.Group();
     scene.add(this.group);
     this.cards = [];
@@ -168,6 +200,7 @@ export class Photos {
     this.max = max;
     this.cardS = CARD_S;
     this.onAudio = onAudio;
+    this.font = font; // 卡片上手写字用的字体，加载好再画
     this.audioOn = false;
     this.ready = this.build(items);
   }
@@ -177,32 +210,13 @@ export class Photos {
     try { items = (await itemsP) || []; } catch { items = []; }
     // 没放照片时显示占位卡片（数量 = 这一份的照片位上限）
     const list = items.length ? items.slice(0, this.max) : new Array(this.max).fill(null);
-    const url = (p) => (p ? this.base + p : '');
-    const cards = await Promise.all(list.map(async (it, i) => {
-      const card = makeCard(it, i);
-      if (it) {
-        const [still, video] = await Promise.all([loadImage(url(it.image)), loadVideo(url(it.video), it.type === 'video')]);
-        card.still = still;
-        card.video = video;
-        if (!video) card.type = 'image';
-        if (card.type === 'live') {
-          video.addEventListener('ended', () => {
-            card.livePlaying = false;
-            card.replayT = 0;
-            drawCard(card, card.still || video, i);
-          });
-        }
-      }
-      layoutCard(card, card.still || card.video);
-      drawCard(card, card.still || card.video, i);
-      return card;
-    }));
     const n = list.length;
     // 照片多于 15 张时卡片稍微缩小、螺旋多绕几圈，避免挤在一起（15 张以内和原来一样）
     this.cardS = CARD_S * (n > 15 ? Math.pow(15 / n, 0.4) : 1);
     // 螺旋：从树脚绕到树梢，半径跟着树形往上收
     const turns = Math.max(1.2, Math.min(n > 15 ? 3.6 : 2.6, n / 6));
-    cards.forEach((card, i) => {
+    list.forEach((item, i) => {
+      const card = makeCard(item, i);
       const mat = new THREE.MeshBasicMaterial({
         map: card.tex,
         transparent: true,
@@ -211,17 +225,19 @@ export class Photos {
         depthWrite: true,
         toneMapped: false,
       });
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(card.worldW, card.worldH), mat);
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
       mesh.renderOrder = -1; // 先画照片，再叠粒子：树挡在照片前面时能看到树
       const u = mesh.userData;
       u.index = i;
       u.card = card;
+      u.ready = false; // 画面加载好了才会从树里飞出来
+      u.out = 0; // 0 收在树里，1 已经飞到位
       u.live = 0;
       const f = n > 1 ? i / (n - 1) : 0.5;
       const y = Y0 + f * (Y1 - Y0);
       const treeR = treeRadius(y);
-      // 卡片顶边挂在光丝上：高矮不同的卡片顶边对齐
-      u.height = y + (CARD_H - card.worldH) * this.cardS * 0.5;
+      u.y = y;
+      u.height = y;
       u.radius = treeR + CARD_OUT;
       u.angle = f * turns * Math.PI * 2;
       u.bobPhase = i * 1.3;
@@ -265,6 +281,64 @@ export class Photos {
     }));
     this.thread.visible = false;
     this.group.add(this.thread);
+    await this.load(list);
+  }
+
+  // 画面准备好了：按长宽比定卡片形状、画上去，之后 update() 会让它飞出来
+  reveal(mesh) {
+    const u = mesh.userData, card = u.card;
+    if (u.ready) return;
+    layoutCard(card, faceOf(card));
+    setDetail(card, false);
+    drawCard(card);
+    mesh.geometry.dispose();
+    mesh.geometry = new THREE.PlaneGeometry(card.worldW, card.worldH);
+    // 卡片顶边挂在光丝上：高矮不同的卡片顶边对齐
+    u.height = u.y + (CARD_H - card.worldH) * this.cardS * 0.5;
+    u.ready = true;
+  }
+
+  // 加载顺序：先是所有照片和视频封面（很小，加载好一张就显示一张），然后才是视频，一次两段，
+  // 不和照片抢网速。视频没下载完时卡片先显示封面，下载好了自动动起来
+  async load(list) {
+    const url = (p) => (p ? this.base + p : '');
+    if (this.font) await this.font;
+    const stills = Promise.all(this.cards.map(async (mesh, i) => {
+      const card = mesh.userData.card, it = list[i];
+      if (it) card.still = await loadImage(url(it.image || it.poster));
+      if (card.still || !it) this.reveal(mesh);
+    }));
+    await Promise.race([stills, wait(5000)]); // 有一两张特别慢时，不让视频一直等着
+    const queue = this.cards.filter((m, i) => list[i] && list[i].video);
+    const worker = async () => {
+      while (queue.length) {
+        // 正放大着的那张先加载
+        const at = Math.max(0, queue.findIndex((m) => m.userData.index === this.zoomed));
+        const mesh = queue.splice(at, 1)[0];
+        const job = this.loadCardVideo(mesh, url(list[mesh.userData.index].video));
+        await Promise.race([job, wait(12000)]); // 某一段特别慢时，让它自己在后台继续，先轮到下一段
+      }
+    };
+    await Promise.all([stills, worker(), worker()]);
+  }
+
+  async loadCardVideo(mesh, src) {
+    const card = mesh.userData.card;
+    const v = await loadVideo(src, card.type === 'video');
+    if (!v) {
+      console.warn('视频加载失败', src);
+      if (card.still) card.type = 'image';
+      return;
+    }
+    if (card.type === 'live') {
+      v.addEventListener('ended', () => {
+        card.livePlaying = false;
+        card.replayT = 0;
+        drawCard(card);
+      });
+    }
+    card.video = v;
+    this.reveal(mesh);
   }
 
   show(on) {
@@ -287,6 +361,9 @@ export class Photos {
   // 实况照片：平时是静态照片；鼠标/握拳停在上面、放大、或者偶尔转到正面时，像 iPhone 一样动起来播一遍
   updateMedia(m, u, dt, facing) {
     const card = u.card;
+    // 放大到一半时换成高清画面，缩回去之后换回小图
+    const big = u.zoom > 0.4 || (card.big && u.zoom > 0.05);
+    if (u.ready && big !== card.big) { setDetail(card, big); drawCard(card); }
     const v = card.video;
     if (!v) return;
     const active = m.visible && this.progress > 0.3;
@@ -301,11 +378,11 @@ export class Photos {
         if (wantAudio) {
           v.play().catch(() => { v.muted = true; card.zoomedAudio = false; });
         }
-        if (!v.paused || !wantAudio) drawCard(card, v, u.index);
+        drawCard(card);
       }
     } else {
       if (!active) {
-        if (card.livePlaying) { v.pause(); card.livePlaying = false; drawCard(card, card.still || v, u.index); }
+        if (card.livePlaying) { v.pause(); card.livePlaying = false; drawCard(card); }
         if (card.zoomedAudio) { card.zoomedAudio = false; v.muted = true; }
         u.hoverWas = false;
         return;
@@ -333,13 +410,13 @@ export class Photos {
       }
       u.live += ((card.livePlaying ? 1 : 0) - u.live) * Math.min(1, dt * 5);
     }
-    // 播放中把视频帧画到卡片上（放大时 30 帧，平时 20 帧）
+    // 播放中把视频帧画到卡片上（放大时 30 帧，平时 20 帧，转到树后面时 8 帧）
     const playing = card.type === 'video' ? !v.paused : card.livePlaying;
     if (!playing || v.readyState < 2) return;
     card.frameT += dt;
-    if (card.frameT >= 1 / (u.zoom > 0.3 ? 30 : 20)) {
+    if (card.frameT >= 1 / (u.zoom > 0.3 ? 30 : facing > -0.2 ? 20 : 8)) {
       card.frameT = 0;
-      drawCard(card, v, u.index);
+      drawCard(card, v);
     }
   }
 
@@ -360,6 +437,7 @@ export class Photos {
   }
 
   toggleZoom(i) {
+    if (!this.cards[i] || !this.cards[i].userData.ready) return;
     this.zoomed = this.zoomed === i ? -1 : i;
   }
 
@@ -390,7 +468,10 @@ export class Photos {
     const camYaw = Math.atan2(camera.position.x - center.x, camera.position.z - center.z);
     for (const m of this.cards) {
       const u = m.userData;
-      const p = ease((this.progress - u.delay) / (1 - 0.35));
+      // 依次飞出；加载得慢的那几张，等准备好了再自己飞出来
+      const due = u.ready ? Math.min(1, Math.max(0, (this.progress - u.delay) / 0.65)) : 0;
+      u.out += Math.max(-dt * 1.2, Math.min(dt * 0.56, due - u.out));
+      const p = ease(u.out);
       m.visible = p > 0.001;
       if (!m.visible) { this.updateMedia(m, u, dt, 0); continue; }
       const a = u.angle + this.orbit + spin;
