@@ -143,7 +143,7 @@ export function blessingText(N, name, blessing, { center = [5.5, 6, 0], width = 
     const fam = hasCJK(blessing) ? CJK_FONT : SCRIPT_FONT;
     const size = hasCJK(blessing) ? 92 : 120;
     ctx.font = `${hasCJK(blessing) ? '300' : ''} ${size}px ${fam}`;
-    const lines = wrap(ctx, blessing, W - 140);
+    const lines = wrapPhrases(ctx, blessing, W - 140, 3);
     lines.slice(0, 3).forEach((ln, k) => ctx.fillText(ln, W / 2, 500 + k * (size * 1.35)));
   }, { width, depth: 0.25, step: 2 });
   for (let i = 0; i < N; i++) {
@@ -154,6 +154,19 @@ export function blessingText(N, name, blessing, { center = [5.5, 6, 0], width = 
     setCol(s.col, i, r < 0.55 ? PALETTE.softPink : r < 0.8 ? PALETTE.pink : r < 0.93 ? PALETTE.white : PALETTE.gold, 0.05);
   }
   return s;
+}
+
+// 中文祝福语里写了空格时，优先在空格处换行，不把后半句拆开；这样排会超过 maxLines 行时，才按字数换行
+function wrapPhrases(ctx, text, maxW, maxLines) {
+  const plain = wrap(ctx, text, maxW);
+  if (!hasCJK(text) || plain.length < 2) return plain;
+  const lines = [];
+  for (const part of text.trim().split(/\s+/)) {
+    const joined = lines.length ? lines[lines.length - 1] + ' ' + part : part;
+    if (lines.length && ctx.measureText(joined).width <= maxW) lines[lines.length - 1] = joined;
+    else lines.push(...wrap(ctx, part, maxW));
+  }
+  return lines.length <= maxLines ? lines : plain;
 }
 
 function wrap(ctx, text, maxW) {
