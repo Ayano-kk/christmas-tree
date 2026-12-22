@@ -172,20 +172,16 @@ function wrap(ctx, text, maxW) {
   return lines;
 }
 
-// 参考视频的风格：一笔一笔扫出来的下垂枝条（薰衣草粉紫），挂着线描小球和小礼物盒，
-// 玫瑰金灯串、发光小光点、铜色树干；地面只有很淡的雪光，不再画光环。
-const LAV = [0.8, 0.68, 1.0];
+// 粉紫色的冷杉：一层层枝条里深外亮，挂着线描小球和小礼物盒、玫瑰金灯串、发光小光点，铜色树干。
+// 枝梢上闪烁的小灯和树身的底色光在 treelight.js，树下的雪地和礼物堆在 snowField()。
 const ROSE_GOLD = [1.0, 0.72, 0.6];
 const COPPER = [1.0, 0.56, 0.36];
-// 树的笔触颜色：以粉色为主，带一点淡紫；高光是偏粉的白（叠加发光后密处会发白，所以饱和度给高一些）
-const TREE_PINK = [1.0, 0.4, 0.68];
 const TREE_ROSE = [1.0, 0.54, 0.8];
-const TREE_LAV = [0.92, 0.52, 1.0];
-const TREE_HI = [1.0, 0.72, 0.86];
-export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
+// bright：小树的粒子更密、叠起来更亮，用它把整体压暗一点
+export function christmasTree(N, { offset = [0, 0, 0], scale = 1, bright = 1 } = {}) {
   const s = alloc(N);
   const H = 11, R = 4.0, BASE = 1.3; // 树冠从 BASE 高度开始，下面露出树干
-  const nStroke = Math.floor(N * 0.6);
+  const nStroke = Math.floor(N * 0.72);
   const nOrn = Math.floor(N * 0.065);
   const nGift = Math.floor(N * 0.03);
   const nGarland = Math.floor(N * 0.05);
@@ -195,6 +191,7 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
   let i = 0;
   const put = (x, y, z, c, g, jitter = 0.04, b = 1) => {
     if (i >= N) return;
+    b *= bright;
     s.pos[i * 3] = x * scale + offset[0];
     s.pos[i * 3 + 1] = y * scale + offset[1];
     s.pos[i * 3 + 2] = z * scale + offset[2];
@@ -205,58 +202,64 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
   const crownH = H - BASE + 0.35;
   const radiusAt = (h) => R * Math.pow(1 - h, 1.05);
   const yAt = (h) => BASE + h * crownH;
-  const strokeCol = () => {
-    const r = Math.random();
-    return r < 0.45 ? TREE_PINK : r < 0.75 ? TREE_ROSE : r < 0.93 ? TREE_LAV : TREE_HI;
-  };
 
-  // 1) 枝条笔触：从树干附近向外扫出、先微微拱起再下垂的弧线，末端带几根细小的针叶
+  // 1) 枝条：一层一层的冷杉枝。每根从树干向外伸、下垂、梢头微微翘起，两侧长满斜向前的针叶；
+  //    靠里颜色深、梢头颜色浅而亮（像落了雪），层与层之间留出暗缝，远看就有清楚的树形
+  const TIERS = 17;
   const strokes = [];
-  const NS = 1500;
   let totalLen = 0;
-  for (let k = 0; k < NS; k++) {
-    const h = Math.random() < 0.12 ? 0.75 + Math.random() * 0.24 : 0.02 + 0.93 * (1 - Math.sqrt(1 - Math.random() * 0.995));
-    const Rh = radiusAt(h) * rand(0.85, 1.1) + 0.15;
-    const a = Math.random() * Math.PI * 2;
-    const y0 = yAt(h);
-    const r0 = Rh * rand(0.05, 0.4), r2 = Rh * rand(0.88, 1.12);
-    const a2 = a + rand(-0.3, 0.3);
-    const droop = rand(0.35, 0.95) * (0.45 + Rh * 0.28);
-    const P0 = [Math.cos(a) * r0, y0, Math.sin(a) * r0];
-    const P2 = [Math.cos(a2) * r2, y0 - droop, Math.sin(a2) * r2];
-    const am = (a + a2) / 2, rm = ((r0 + r2) / 2) * rand(0.95, 1.15);
-    const P1 = [Math.cos(am) * rm, y0 + rand(0.05, 0.35), Math.sin(am) * rm];
-    const len = Math.hypot(P2[0] - P0[0], P2[1] - P0[1], P2[2] - P0[2]);
-    totalLen += len;
-    strokes.push({ h, P0, P1, P2, len, c: strokeCol(), a: a2, hi: Math.random() < 0.16 });
-  }
-  const bez = (S, t, o) => {
-    const u = 1 - t;
-    for (let j = 0; j < 3; j++) o[j] = u * u * S.P0[j] + 2 * u * t * S.P1[j] + t * t * S.P2[j];
-    return o;
-  };
-  const tmp = [0, 0, 0], tmp2 = [0, 0, 0];
-  for (const S of strokes) {
-    const n = Math.max(4, Math.round((nStroke * S.len) / totalLen));
-    for (let k = 0; k < n; k++) {
-      const t = Math.pow(Math.random(), 0.8);
-      bez(S, t, tmp);
-      let x = tmp[0], y = tmp[1], z = tmp[2];
-      const w = (0.012 + 0.022 * t) * (S.hi ? 0.5 : 1);
-      if (t > 0.45 && Math.random() < 0.35) {
-        // 末端的针叶：朝外下方甩出的短线
-        bez(S, Math.min(1, t + 0.02), tmp2);
-        const side = Math.random() < 0.5 ? -1 : 1;
-        const l = Math.random() * 0.35 * t;
-        const ca = Math.cos(S.a + side * 0.9), sa = Math.sin(S.a + side * 0.9);
-        x += ca * l; z += sa * l; y -= l * 0.6;
-      }
-      x += rand(-w, w); y += rand(-w, w) * 0.6; z += rand(-w, w);
-      // 少数“高光笔触”更细更亮，像参考里那些白亮的枝条
-      const c = S.hi || Math.random() < 0.05 ? TREE_HI : S.c;
-      put(x, y, z, c, S.h, 0.04, (S.hi ? 0.75 : 0.5) + 0.45 * t * rand(0.7, 1));
+  for (let L = 0; L < TIERS; L++) {
+    const f = L / (TIERS - 1);
+    const h = 0.015 + 0.93 * Math.pow(f, 0.86);
+    const Rt = radiusAt(h) + 0.22;
+    const nb = Math.round(9 + 24 * (Rt / R));
+    for (let k = 0; k < nb; k++) {
+      const a = ((k + rand(-0.32, 0.32)) / nb) * Math.PI * 2 + L * 0.7;
+      const hh = Math.max(0.005, h + rand(-0.024, 0.024));
+      const r2 = Rt * rand(0.76, 1.12);
+      const y0 = yAt(hh) + 0.25;
+      const droop = (0.4 + Rt * 0.34) * rand(0.7, 1.25);
+      const ca = Math.cos(a), sa = Math.sin(a), rm = r2 * 0.55;
+      strokes.push({
+        h: hh, a, len: r2 * (0.6 + 0.4 * (Rt / R)), r2,
+        P0: [ca * 0.08, y0, sa * 0.08], P1: [ca * rm, y0 - droop * 0.25, sa * rm],
+        P2: [ca * r2, y0 - droop, sa * r2], tone: Math.random(),
+      });
+      totalLen += strokes[strokes.length - 1].len;
     }
   }
+  const DEEP = [0.62, 0.12, 0.42], MID = [1.0, 0.36, 0.66], TIP = [1.0, 0.74, 0.88], LILAC = [0.78, 0.46, 1.0];
+  const mixc = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
+  for (const S of strokes) {
+    const n = Math.max(6, Math.round((nStroke * S.len) / totalLen));
+    const px = -Math.sin(S.a), pz = Math.cos(S.a); // 枝条的侧向
+    for (let k = 0; k < n; k++) {
+      const t = Math.pow(Math.random(), 0.72);
+      const u = 1 - t;
+      const q = [0, 1, 2].map((j) => u * u * S.P0[j] + 2 * u * t * S.P1[j] + t * t * S.P2[j]);
+      q[1] += 0.28 * Math.pow(t, 5) * (0.4 + S.r2 / R); // 梢头翘起
+      let w = 0;
+      if (Math.random() < 0.8) {
+        // 针叶：从枝上向两侧斜前方伸出，中段最宽、梢头收尖
+        const wide = (0.1 + 0.5 * Math.sin(Math.PI * Math.pow(t, 0.75))) * (0.35 + 0.65 * (S.r2 / R)) * 0.95;
+        const step = Math.round(Math.random() * 14) / 14;
+        w = Math.pow(Math.random(), 0.8);
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const l = w * wide * (0.8 + 0.2 * step);
+        q[0] += px * side * l + Math.cos(S.a) * l * 0.55;
+        q[2] += pz * side * l + Math.sin(S.a) * l * 0.55;
+        q[1] -= l * 0.28;
+      }
+      const edge = Math.min(1, t * 0.75 + w * 0.35);
+      let c = edge < 0.55 ? mixc(DEEP, MID, edge / 0.55) : mixc(MID, TIP, (edge - 0.55) / 0.45);
+      if (S.tone > 0.72) c = mixc(c, LILAC, 0.45);
+      const j = 0.018;
+      put(q[0] + rand(-j, j), q[1] + rand(-j, j), q[2] + rand(-j, j), c, S.h, 0.03, 0.34 + 0.66 * Math.pow(edge, 1.5));
+    }
+  }
+  // 枝条中段的位置，用来铺一层很柔的底色光，让树身有厚度
+  s.mids = strokes.flatMap((S) => [0.35, 0.65, 0.9].map((t) => ({ h: S.h, t, w: S.r2 / R, x: S.P1[0] * 2 * (1 - t) * t + S.P2[0] * t * t, y: S.P0[1] * (1 - t) * (1 - t) + S.P1[1] * 2 * (1 - t) * t + S.P2[1] * t * t, z: S.P1[2] * 2 * (1 - t) * t + S.P2[2] * t * t })));
+  s.tips = strokes.map((S) => ({ h: S.h, x: S.P2[0], y: S.P2[1] + 0.1, z: S.P2[2] }));
 
   // 2) 线描小球：空心球壳（叠加发光后边缘自然更亮，像一圈描边）+ 顶上的小挂钩
   const ornN = 28;
@@ -326,7 +329,7 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
     const hh = h0 + sPos * (0.75 / loops) * 0.9;
     const sag = Math.sin(Math.PI * ((sPos * sw) % 1)) * 0.35;
     const r = radiusAt(hh) + 0.12;
-    put(Math.cos(a) * r, yAt(hh) - 0.3 - sag, Math.sin(a) * r, ROSE_GOLD, hh, 0.03, 0.75);
+    put(Math.cos(a) * r, yAt(hh) - 0.3 - sag, Math.sin(a) * r, ROSE_GOLD, hh, 0.03, 0.95);
   }
 
   // 5) 发光小光点：一小团很亮的粒子，经过辉光变成柔和的光斑
@@ -384,7 +387,7 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
     put(cx * sc * k, heartY + cy * sc * k, z, col, 1.0, jit);
   }
   s.heartEnd = i;
-  // 7) 地面：很淡的雪光（其余全部）
+  // 剩下的零头：树脚边很淡的雪光
   while (i < N) {
     const r = 0.8 + Math.sqrt(Math.random()) * 7.5;
     const a = Math.random() * Math.PI * 2;
@@ -392,4 +395,69 @@ export function christmasTree(N, { offset = [0, 0, 0], scale = 1 } = {}) {
     put(Math.cos(a) * r, 0.02 + rand(0, 0.05), Math.sin(a) * r, Math.random() < 0.5 ? PALETTE.white : TREE_ROSE, 0.0, 0.04, b);
   }
   return s;
+}
+
+// 树下礼物：x, z, 边长, 高, 转角, 配色
+export const GIFT_SPOTS = [[-4.4, 3.6, 1.7, 1.35, 0.3, 0], [-2.35, 5.0, 1.3, 0.95, -0.25, 1], [2.3, 4.7, 1.5, 1.2, 0.5, 2], [4.6, 3.3, 1.3, 1.8, -0.2, 1], [0.2, 4.5, 1.0, 0.75, 0.15, 3], [-5.9, 1.2, 1.2, 1.7, 0.6, 2], [6.2, 0.9, 1.5, 1.1, -0.5, 0]];
+export const GIFT_COLORS = [[1.0, 0.3, 0.55], [1.0, 0.78, 0.5], [0.72, 0.5, 1.0], [1.0, 0.7, 0.84]];
+
+// ---------- 雪地：树下微微隆起的雪坡，树根附近被灯光照亮，远处渐渐隐进夜色 ----------
+// scale：配合树的大小，整片雪地和礼物一起缩放
+export function snowField(N, { center = [0, 0, 0], scale = 1, dust = 0.2, bright = 1 } = {}) {
+  const s = starDust(N);
+  for (let i = 0; i < s.col.length; i++) s.col[i] *= 0.4;
+  const n = Math.floor(N * (1 - dust));
+  const nGift = Math.floor(N * 0.36);
+  const at = (j, x, y, z) => { s.pos[j * 3] = x * scale + center[0]; s.pos[j * 3 + 1] = y * scale + center[1]; s.pos[j * 3 + 2] = z * scale + center[2]; };
+  let i = 0;
+  // 树下的礼物堆：线描的大盒子，棱和丝带最亮，面上稀疏地铺一点颜色
+  const GIFTS = GIFT_SPOTS;
+  const GC = [[[1.0, 0.3, 0.55], PALETTE.gold], [[1.0, 0.78, 0.5], [1.0, 0.45, 0.68]], [[0.72, 0.5, 1.0], PALETTE.white], [[1.0, 0.7, 0.84], [1.0, 0.3, 0.55]]];
+  const perBig = Math.floor(nGift / GIFTS.length);
+  for (const [gx, gz, w, hgt, rot, ci] of GIFTS) {
+    const cr = Math.cos(rot), sr = Math.sin(rot), [cb, cr2] = GC[ci], W = w / 2;
+    for (let k = 0; k < perBig; k++) {
+      const e = Math.random();
+      let x = rand(-W, W), y = rand(0, hgt), z = rand(-W, W), c = cb, b = 0.5;
+      const sg = () => (Math.random() < 0.5 ? -1 : 1);
+      if (e < 0.3) { // 棱
+        const ax = (Math.random() * 3) | 0;
+        if (ax === 0) { y = Math.random() < 0.5 ? 0 : hgt; z = sg() * W; } else if (ax === 1) { x = sg() * W; z = sg() * W; } else { x = sg() * W; y = Math.random() < 0.5 ? 0 : hgt; }
+        b = 1;
+      } else if (e < 0.62) { // 丝带
+        c = cr2; b = 1;
+        const o = rand(-0.07, 0.07) * w;
+        const f = Math.random();
+        if (f < 0.36) { x = o; z = sg() * W; } else if (f < 0.72) { z = o; x = sg() * W; } else if (f < 0.86) { x = o; y = hgt; } else { z = o; y = hgt; }
+      } else if (e < 0.74) { // 蝴蝶结
+        c = cr2; b = 1;
+        const th = Math.random() * Math.PI * 2, sd = sg();
+        x = sd * (0.14 + 0.14 * Math.cos(th)) * w * 1.1; y = hgt + (0.11 + 0.1 * Math.sin(th)) * w * 1.1; z = rand(-0.05, 0.05);
+      } else { // 面
+        const f = (Math.random() * 3) | 0;
+        if (f === 0) z = sg() * W; else if (f === 1) x = sg() * W; else y = hgt;
+        b = 0.6;
+      }
+      const X = gx + x * cr - z * sr, Z = gz + x * sr + z * cr;
+      at(i, X, y + snowHeight(gx, gz), Z);
+      setCol(s.col, i, c.map((v) => v * b * bright), 0.02);
+      i++;
+    }
+  }
+  for (; i < n; i++) {
+    const r = Math.pow(Math.random(), 0.62) * 24;
+    const a = Math.random() * Math.PI * 2;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    at(i, x, snowHeight(x, z) + rand(-0.03, 0.05), z);
+    const lit = Math.exp(-r / 7);
+    const sparkle = Math.random() < 0.035 ? 2.2 : 1;
+    const c = [0.55 + 0.45 * lit, 0.6 + 0.02 * lit, 0.95 - 0.12 * lit];
+    const b = (0.16 + 0.95 * lit) * sparkle * Math.max(0, 1 - Math.pow(r / 24, 3));
+    setCol(s.col, i, c.map((v) => v * b * bright), 0.02);
+  }
+  return s;
+}
+export function snowHeight(x, z) {
+  const r = Math.hypot(x, z);
+  return 0.55 * Math.exp(-(r * r) / 14) - 0.5 + 0.22 * Math.sin(x * 0.42 + 1) * Math.cos(z * 0.37) * Math.min(1, r / 6) - r * 0.02;
 }

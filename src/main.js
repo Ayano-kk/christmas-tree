@@ -7,7 +7,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 import config from '@content/config.json';
 import { ParticleSystem } from './particles.js';
-import { starDust, titleText, christmasTree, blessingText, PALETTE } from './shapes.js';
+import { starDust, titleText, christmasTree, snowField, blessingText, PALETTE } from './shapes.js';
+import { TreeLight } from './treelight.js';
 import { buildTeam } from './team3d.js';
 import { backgroundStars, Snow, ShootingStars, Fireworks, Ripples } from './effects.js';
 import { Photos } from './photos.js';
@@ -113,6 +114,7 @@ const photos = new Photos(scene, mediaItems, { base: BASE, max: SITE.max, font: 
 
 // ---------- 形状（字体加载后再生成文字）----------
 const shapes = {};
+let treeLight = null, treeLight6 = null; // 大树、结尾小树上的灯光
 // 每一幕只用一部分粒子组成主体，其余粒子作为周围漂浮的星尘，避免主体过曝
 const TREE_SCALE = 1.4; // 圣诞树整体放大
 const N_TITLE = Math.floor(N * 0.3);
@@ -132,7 +134,14 @@ async function buildShapes() {
   NT = Math.min(shapes.team.count, N_SLEIGH);
   NTT = NT + N_TRAIL;
   shapes.tree = christmasTree(N_TREE, { scale: TREE_SCALE });
-  shapes.treeLeft = christmasTree(N_TREE6, { offset: [-6.3, 0.2, 0], scale: 0.84 });
+  shapes.snow = snowField(N - N_TREE);
+  treeLight = new TreeLight(shapes.tree, { scale: TREE_SCALE });
+  scene.add(treeLight.group);
+  const left = { offset: [-6.3, 0.2, 0], scale: 0.84 };
+  shapes.treeLeft = christmasTree(N_TREE6, { ...left, bright: 0.62 });
+  shapes.snowLeft = snowField(N - N_TREE6 - N_BLESS, { center: left.offset, scale: left.scale / TREE_SCALE, bright: 0.62 });
+  treeLight6 = new TreeLight(shapes.treeLeft, left);
+  scene.add(treeLight6.group);
   shapes.blessing = blessingText(N_BLESS, NAME, BLESSING, { center: [6.2, 6.6, 0], width: 11.5 });
 }
 
@@ -233,8 +242,8 @@ function enter(n) {
       S.growth = 0;
       ps.stiffMul = 1.4;
       setColors(shapes.tree.col, 0, N_TREE);
-      ps.setTargets(shapes.dim, { from: N_TREE });
-      ps.spin.fill(1);
+      ps.setTargets(shapes.snow, { from: N_TREE });
+      ps.spin.fill(1, 0, N_TREE);
       freeHeart(shapes.tree, 0);
       ps.spinCenter.set(0, 0, 0);
       S.spinSpeed = 0.2;
@@ -244,7 +253,7 @@ function enter(n) {
       break;
     case 5:
       ps.setTargets(shapes.tree, { spin: true, to: N_TREE });
-      ps.setTargets(shapes.dim, { spin: true, from: N_TREE });
+      ps.setTargets(shapes.snow, { from: N_TREE });
       freeHeart(shapes.tree, 0);
       ps.spinCenter.set(0, 0, 0);
       S.spinSpeed = 0.2;
@@ -256,7 +265,7 @@ function enter(n) {
       photos.show(false);
       ps.setTargets(shapes.treeLeft, { spin: true, from: 0, to: N_TREE6 });
       ps.setTargets(shapes.blessing, { spin: false, from: N_TREE6, to: N_TREE6 + N_BLESS });
-      ps.setTargets(shapes.dim, { spin: false, from: N_TREE6 + N_BLESS });
+      ps.setTargets(shapes.snowLeft, { spin: false, from: N_TREE6 + N_BLESS });
       freeHeart(shapes.treeLeft, 0);
       ps.spinCenter.set(-6.3, 0, 0);
       ps.swirl = 0.6;
@@ -690,8 +699,8 @@ function loop() {
     if (!input.dragging && !input.keyYaw) cam.yaw *= Math.pow(0.6, dt);
   }
   const treeView = S.scene === 4 || S.scene === 5;
-  cam.goalDist = S.scene === 6 ? 25.5 : treeView ? 27 : 24;
-  camTarget.y += ((treeView ? 9.1 : 5.2) - camTarget.y) * Math.min(1, dt * 1.2);
+  cam.goalDist = S.scene === 6 ? 25.5 : treeView ? 29 : 24;
+  camTarget.y += ((treeView ? 8.7 : 5.2) - camTarget.y) * Math.min(1, dt * 1.2);
   // 照片环绕时镜头略微抬高，螺旋的前后层次更明显
   cam.pitch += ((S.scene === 5 ? 0.2 : 0.1) - cam.pitch) * Math.min(1, dt * 0.8);
   cam.dist += (cam.goalDist - cam.dist) * Math.min(1, dt * 1.5);
@@ -749,6 +758,13 @@ function loop() {
   // 极光：圣诞树出现后慢慢变亮（参考视频里 sky.wake(aurora)）
   sky.goal = S.scene >= 4 ? 0.14 : S.scene >= 1 ? 0.06 : 0.03;
   sky.update(dt, time);
+  if (treeLight) {
+    treeLight.goal = S.scene === 5 || (S.scene === 4 && S.t > 1) ? 1 : 0;
+    treeLight6.goal = S.scene === 6 && S.t > 0.8 ? 1 : 0;
+    const dim = Math.min(1, ps.scatter * 1.5);
+    treeLight.update(dt, time, camera, { angle: ps.spinAngle, growth: S.scene === 4 ? S.growth : 1, dim });
+    treeLight6.update(dt, time, camera, { angle: ps.spinAngle, dim });
+  }
   photos.update(dt, camera, ps.spinCenter.clone().setY(0));
 
   photos.setDark(true);

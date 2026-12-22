@@ -34,11 +34,14 @@ html, body {
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; transition: opacity .6s; }
 #hud.hidden { opacity: 0; }
 #hint {
-  position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%);
-  font-size: 14px; letter-spacing: 2px; color: rgba(255,225,238,.7);
+  position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%);
+  font-size: 14px; letter-spacing: 2px; color: rgba(255,225,238,.85);
   text-shadow: 0 0 8px rgba(255,140,185,.6); white-space: nowrap;
   transition: opacity .6s;
+  /* 衬一层柔和的暗色，叠在礼物和雪地上也看得清 */
+  padding: 7px 18px; border-radius: 18px; background: rgba(12,6,18,.5);
 }
+#hint:empty { background: none; }
 #toolbar { position: absolute; top: 16px; right: 16px; display: flex; gap: 8px; pointer-events: auto; }
 #toolbar button, #end-menu button, .ed button {
   font: inherit; font-size: 12px; color: #ffe1ec; cursor: pointer;
